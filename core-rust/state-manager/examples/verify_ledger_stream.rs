@@ -7,10 +7,11 @@
 //! - the transaction accumulator, against the resultant `transaction_root`.
 //!
 //! The roots are what the validators sign (ledger proofs), so a match means the content is the
-//! signed ledger. The first item of the first page must be the last version of the previous epoch
-//! (its roots seed the new epoch's trees), and `epoch_start` the version after it.
+//! signed ledger. The first item of the first page must be the epoch-change transaction that ended
+//! the previous epoch: its roots seed the new epoch's trees (the node counts an epoch's versions
+//! from that transaction, `EpochAwareAccuTreeFactory`).
 //!
-//!   cargo run --example verify_ledger_stream -- <epoch_start> <page.json>...
+//!   cargo run --example verify_ledger_stream -- <page.json>...
 use state_manager::accumulator_tree::*;
 use state_manager::engine_prelude::*;
 use state_manager::prelude::*;
@@ -45,9 +46,8 @@ fn field<'a>(item: &'a serde_json::Value, name: &str) -> &'a str {
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
-    let epoch_start = StateVersion::of(args[1].parse().expect("epoch_start"));
     let mut items = Vec::new();
-    for path in &args[2..] {
+    for path in &args[1..] {
         let page: serde_json::Value =
             serde_json::from_str(&std::fs::read_to_string(path).expect("read page")).expect("json");
         items.extend(
@@ -66,17 +66,19 @@ fn main() {
 
     let anchor = decode_ids(&items[0]);
     let anchor_version = StateVersion::of(items[0]["state_version"].as_u64().expect("version"));
-    assert_eq!(
-        anchor_version.next().ok(),
-        Some(epoch_start),
-        "first item must precede epoch_start"
-    );
+    let epoch_start = anchor_version;
     let prev_receipt_root = anchor.resultant_ledger_hashes.receipt_root;
     let prev_txn_root = anchor.resultant_ledger_hashes.transaction_root;
     let mut receipts: MemStore<ReceiptTreeHash> = MemStore::default();
     let mut txns: MemStore<TransactionTreeHash> = MemStore::default();
     let mut checked = 0u64;
     let mut last = anchor_version;
+    let mut last_hashes = anchor.resultant_ledger_hashes.clone();
+    println!(
+        "anchor {anchor_version}: transaction_root {} receipt_root {}",
+        anchor.resultant_ledger_hashes.transaction_root,
+        anchor.resultant_ledger_hashes.receipt_root
+    );
 
     for item in &items[1..] {
         let version = StateVersion::of(item["state_version"].as_u64().expect("version"));
@@ -120,7 +122,12 @@ fn main() {
         txns.put_tree_slice(diff.key, diff.slice);
 
         last = version;
+        last_hashes = ids.resultant_ledger_hashes.clone();
         checked += 1;
     }
-    println!("OK: {checked} versions verified ({epoch_start}..={last}); last receipt_root and transaction_root match");
+    println!(
+        "last {last}: transaction_root {} receipt_root {}",
+        last_hashes.transaction_root, last_hashes.receipt_root
+    );
+    println!("OK: {checked} versions verified ({epoch_start}..={last}); compare both lines with the signed ledger proofs");
 }
