@@ -2510,6 +2510,7 @@ dependencies = [
  "radix-transaction-scenarios",
  "radix-transactions",
  "rand",
+ "rocksdb",
  "sbor",
  "serde_json",
  "slotmap",
