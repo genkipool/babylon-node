@@ -264,6 +264,9 @@ pub enum ExtensionsDataKey {
     December2023LostSubstatesRestored,
     StateTreeAssociatedValuesStatus,
     EntityListingIndicesLastProcessedStateVersion,
+    /// Enactment versions of signalled-readiness protocol updates already validated against the
+    /// stored protocol update proofs (radixd F1: avoids re-reading thousands of epoch receipts).
+    ProtocolUpdateReadinessCache,
 }
 
 // IMPORTANT NOTE: the strings defined below are used as database identifiers. Any change would
@@ -284,6 +287,7 @@ impl fmt::Display for ExtensionsDataKey {
             Self::EntityListingIndicesLastProcessedStateVersion => {
                 "entity_listing_indices_last_processed_state_version"
             }
+            Self::ProtocolUpdateReadinessCache => "protocol_update_readiness_cache",
         };
         write!(f, "{str}")
     }
@@ -311,6 +315,7 @@ impl TypedCf for ExtensionsDataCf {
             ExtensionsDataKey::December2023LostSubstatesRestored,
             ExtensionsDataKey::StateTreeAssociatedValuesStatus,
             ExtensionsDataKey::EntityListingIndicesLastProcessedStateVersion,
+            ExtensionsDataKey::ProtocolUpdateReadinessCache,
         ])
     }
 

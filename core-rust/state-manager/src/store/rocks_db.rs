@@ -762,6 +762,30 @@ impl<R: WriteableRocks> StateManagerDatabase<R> {
     }
 }
 
+impl<R: ReadableRocks> StateManagerDatabase<R> {
+    /// The validated enactment cache of signalled-readiness protocol updates; empty when absent
+    /// or unreadable (it is then simply rebuilt).
+    pub fn get_protocol_update_readiness_cache(&self) -> IndexMap<Hash, StateVersion> {
+        self.open_read_context()
+            .cf(ExtensionsDataCf)
+            .get(&ExtensionsDataKey::ProtocolUpdateReadinessCache)
+            .and_then(|bytes| scrypto_decode::<IndexMap<Hash, StateVersion>>(&bytes).ok())
+            .unwrap_or_default()
+    }
+}
+
+impl<R: WriteableRocks> StateManagerDatabase<R> {
+    /// Replaces the validated enactment cache (see [`Self::get_protocol_update_readiness_cache`]).
+    pub fn put_protocol_update_readiness_cache(&self, cache: &IndexMap<Hash, StateVersion>) {
+        let db_context = self.open_rw_context();
+        db_context.cf(ExtensionsDataCf).put(
+            &ExtensionsDataKey::ProtocolUpdateReadinessCache,
+            &scrypto_encode(cache).expect("an index map of hashes and versions encodes"),
+        );
+        db_context.flush();
+    }
+}
+
 impl<R: ReadableRocks> ConfigurableDatabase for StateManagerDatabase<R> {
     fn is_account_change_index_enabled(&self) -> bool {
         self.config.enable_account_change_index
