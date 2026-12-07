@@ -48,10 +48,22 @@ fn main() {
     let args: Vec<String> = std::env::args().collect();
     let path = &args[1];
     let keep_epochs: u64 = args[2].parse().expect("keep_epochs");
-    let mut opts = Options::default();
-    opts.set_compression_type(DBCompressionType::Zstd);
+    // Same table format as R1 (zstd, 64 KiB blocks, 256 MiB files), so the compaction that frees
+    // the space also writes what is kept in the node's own format: one pass, not two.
+    let r1 = || {
+        let mut o = Options::default();
+        o.set_compression_type(DBCompressionType::Zstd);
+        o.set_bottommost_compression_type(DBCompressionType::Zstd);
+        o.set_target_file_size_base(256 * 1024 * 1024);
+        let mut block = rocksdb::BlockBasedOptions::default();
+        block.set_block_size(64 * 1024);
+        o.set_block_based_table_factory(&block);
+        o
+    };
+    let opts = r1();
     let names = DB::list_cf(&opts, path).expect("list column families");
-    let db = DB::open_cf(&opts, path, &names).expect("open copy");
+    let cfs = names.iter().map(|n| rocksdb::ColumnFamilyDescriptor::new(n, r1()));
+    let db = DB::open_cf_descriptors(&opts, path, cfs).expect("open copy");
     let before: Vec<(String, u64)> = names.iter().map(|n| (n.clone(), size(&db, n))).collect();
 
     // Epoch-change versions, from the epoch proofs (key: epoch, u64 big-endian).

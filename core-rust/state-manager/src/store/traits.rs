@@ -308,6 +308,10 @@ pub mod transactions {
             &self,
             from_state_version: StateVersion,
         ) -> Box<dyn Iterator<Item = Result<LedgerTransactionBundle, StoreInconsistency>> + '_>;
+
+        /// The lowest state version whose transaction is still stored: 1 on an unpruned node,
+        /// the prune floor on a pruned one; `None` before genesis.
+        fn get_first_stored_transaction_version(&self) -> Option<StateVersion>;
     }
 
     pub trait QueryableTransactionStore {

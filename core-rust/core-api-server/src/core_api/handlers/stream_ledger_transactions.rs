@@ -56,6 +56,7 @@ pub(crate) async fn handle_stream_ledger_transactions(
     }
 
     let database = state.state_manager.database.snapshot();
+    reject_pruned(database.deref(), from_state_version)?;
     let max_state_version = database.max_state_version();
     let mut transactions = Vec::new();
     let mut total_bytes = 0usize;

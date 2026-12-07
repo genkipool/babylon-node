@@ -37,6 +37,7 @@ pub(crate) async fn handle_stream_transactions(
     let limit = limit.try_into().expect("limit out of usize bounds");
 
     let database = state.state_manager.database.snapshot();
+    reject_pruned(database.deref(), from_state_version)?;
 
     if !database.is_local_transaction_execution_index_enabled() {
         return Err(client_error(

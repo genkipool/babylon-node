@@ -38,6 +38,7 @@ pub(crate) async fn handle_lts_stream_account_transaction_outcomes(
     }
 
     let database = state.state_manager.database.snapshot();
+    reject_pruned(database.deref(), from_state_version)?;
 
     if !database.is_local_transaction_execution_index_enabled() {
         return Err(client_error(

@@ -217,6 +217,26 @@ pub(crate) fn not_found_error<E: ErrorDetails>(message: impl Into<String>) -> Re
     }
 }
 
+/// Rejects a request for history this node has pruned with `410 Gone`, naming the first version it
+/// still has, instead of failing deeper with a 500. Older history lives in the exported archive.
+pub(crate) fn reject_pruned<E: ErrorDetails, S: IterableTransactionStore + ?Sized>(
+    store: &S,
+    from_state_version: StateVersion,
+) -> Result<(), ResponseError<E>> {
+    match store.get_first_stored_transaction_version() {
+        Some(first) if from_state_version < first => Err(ResponseError {
+            status_code: StatusCode::GONE,
+            public_error_message: format!(
+                "History before state version {} is pruned on this node; read older history from an archive (Parquet export)",
+                first.number()
+            ),
+            trace: None,
+            details: None,
+        }),
+        _ => Ok(()),
+    }
+}
+
 pub(crate) fn server_error<E: ErrorDetails>(public_message: impl Into<String>) -> ResponseError<E> {
     ResponseError {
         status_code: StatusCode::INTERNAL_SERVER_ERROR,

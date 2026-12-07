@@ -1259,6 +1259,12 @@ impl<'r> Iterator for RocksDBLedgerTransactionBundleIterator<'r> {
 }
 
 impl<R: ReadableRocks> IterableTransactionStore for StateManagerDatabase<R> {
+    fn get_first_stored_transaction_version(&self) -> Option<StateVersion> {
+        self.open_read_context()
+            .cf(RawLedgerTransactionsCf)
+            .get_first_key()
+    }
+
     fn get_ledger_transaction_bundle_iter(
         &self,
         from_state_version: StateVersion,
