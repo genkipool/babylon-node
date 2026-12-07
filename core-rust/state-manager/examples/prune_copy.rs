@@ -10,6 +10,7 @@
 //!   raw transactions (version-keyed: range deletes);
 //! - ledger-transaction, intent, notarized and finalized-subintent hashes whose version is below
 //!   the floor (hash-keyed: point deletes).
+//!
 //! Then compacts what it touched and prints every column family's size before and after.
 use rocksdb::{BottommostLevelCompaction, CompactOptions, DBCompressionType, Options, DB};
 use state_manager::engine_prelude::*;

@@ -73,7 +73,7 @@ fn main() {
     let mut txns: MemStore<TransactionTreeHash> = MemStore::default();
     let mut checked = 0u64;
     let mut last = anchor_version;
-    let mut last_hashes = anchor.resultant_ledger_hashes.clone();
+    let mut last_hashes = anchor.resultant_ledger_hashes;
     println!(
         "anchor {anchor_version}: transaction_root {} receipt_root {}",
         anchor.resultant_ledger_hashes.transaction_root,
@@ -122,7 +122,7 @@ fn main() {
         txns.put_tree_slice(diff.key, diff.slice);
 
         last = version;
-        last_hashes = ids.resultant_ledger_hashes.clone();
+        last_hashes = ids.resultant_ledger_hashes;
         checked += 1;
     }
     println!(
