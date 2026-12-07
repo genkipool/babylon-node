@@ -69,8 +69,12 @@ import com.google.common.collect.EvictingQueue;
 import com.sun.management.GarbageCollectionNotificationInfo;
 import java.lang.management.GarbageCollectorMXBean;
 import java.lang.management.ManagementFactory;
+import java.lang.management.MemoryUsage;
+import java.util.Collection;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.stream.Collectors;
 import javax.management.ListenerNotFoundException;
 import javax.management.Notification;
@@ -84,7 +88,13 @@ public class MemoryLeakDetector {
 
   private static final Logger log = LogManager.getLogger();
 
-  private static final String OLD_GEN_GC_NAME = "G1 Old Gen";
+  /**
+   * Old generation pool names of the collectors the JVM may pick. On a machine with one CPU or
+   * little memory the JVM chooses the serial collector, whose pool is "Tenured Gen", not "G1 Old
+   * Gen".
+   */
+  private static final List<String> OLD_GEN_POOL_NAMES =
+      List.of("G1 Old Gen", "Tenured Gen", "PS Old Gen", "ZGC Old Generation");
 
   private static final int CONSECUTIVE_INCREASE_ALERT_THRESHOLD = 3;
 
@@ -134,11 +144,16 @@ public class MemoryLeakDetector {
       final GarbageCollectionNotificationInfo info =
           GarbageCollectionNotificationInfo.from((CompositeData) notification.getUserData());
 
-      final long oldGenMemUsageBeforeGc =
-          info.getGcInfo().getMemoryUsageBeforeGc().get(OLD_GEN_GC_NAME).getUsed();
+      final Map<String, MemoryUsage> before = info.getGcInfo().getMemoryUsageBeforeGc();
+      final Map<String, MemoryUsage> after = info.getGcInfo().getMemoryUsageAfterGc();
+      final Optional<String> pool = oldGenPool(before.keySet());
+      if (pool.isEmpty() || !after.containsKey(pool.get())) {
+        return; // a collector without an old generation pool, or an unknown one
+      }
 
-      final long oldGenMemUsageAfterGc =
-          info.getGcInfo().getMemoryUsageAfterGc().get(OLD_GEN_GC_NAME).getUsed();
+      final long oldGenMemUsageBeforeGc = before.get(pool.get()).getUsed();
+
+      final long oldGenMemUsageAfterGc = after.get(pool.get()).getUsed();
 
       if (oldGenMemUsageAfterGc
           < oldGenMemUsageBeforeGc) { // we're only considering GC runs where old gen was cleaned
@@ -160,6 +175,11 @@ public class MemoryLeakDetector {
         }
       }
     }
+  }
+
+  /** The old generation pool among the pools a collection reports, if there is one. */
+  static Optional<String> oldGenPool(Collection<String> pools) {
+    return OLD_GEN_POOL_NAMES.stream().filter(pools::contains).findFirst();
   }
 
   private long toMiB(long valueInBytes) {

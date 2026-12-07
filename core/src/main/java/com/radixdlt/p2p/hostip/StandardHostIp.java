@@ -140,7 +140,8 @@ public final class StandardHostIp {
         if (properties.get("network.host_ip.verify_with_oracle", true)) {
           final var checker =
               new Thread(
-                  () -> warnIfOracleDisagrees(properties, configuredHostIp), "host-ip-oracle-check");
+                  () -> warnIfOracleDisagrees(properties, configuredHostIp),
+                  "host-ip-oracle-check");
           checker.setDaemon(true);
           checker.start();
         }
