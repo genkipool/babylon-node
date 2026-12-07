@@ -208,7 +208,7 @@ fn compute_initial_signalled_readiness_protocol_update_status<
     let mut scanned = 0u64;
     for (state_version, epoch_change_event) in epoch_change_event_iter {
         scanned += 1;
-        if scanned % 50_000 == 0 {
+        if scanned.is_multiple_of(50_000) {
             tracing::info!(
                 "startup: readiness scan at epoch {} ({scanned} epochs read)",
                 epoch_change_event.epoch.number()
