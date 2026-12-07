@@ -132,24 +132,42 @@ public final class StandardHostIp {
             configuredHostIp);
         return configuredHostIp;
       } else {
-        // Non-local address was configured, so let's query the oracle and see if it matches
-        final var networkQueryResult = NetworkQueryHostIp.create(properties).queryNetworkHosts();
-        if (networkQueryResult.conclusiveHostIp().stream()
-            .anyMatch(hostIpFromNetwork -> !hostIpFromNetwork.equals(configuredHostIp))) {
-          log.warn(
-              "An IP address that was configured for this node ({}) differs from a public IP "
-                  + "address reported by an external oracle ({}, services queried: {}). "
-                  + "This indicates a likely misconfiguration. "
-                  + "Make sure your `network.host_ip` property or "
-                  + "`RADIXDLT_HOST_IP_ADDRESS` environment variable are set correctly.",
-              configuredHostIp,
-              networkQueryResult.conclusiveHostIp().orElseThrow(),
-              networkQueryResult.individualQueryResults());
+        // Non-local address was configured. radixd fork: the oracle cross-check that may warn
+        // about a mismatch runs on a background thread, so startup no longer waits for external
+        // services (measured 1-11 s on mainnet); the warning is the same, only later. Operators
+        // may switch the check off (`network.host_ip.verify_with_oracle=false`) to stop
+        // contacting external services at every start.
+        if (properties.get("network.host_ip.verify_with_oracle", true)) {
+          final var checker =
+              new Thread(
+                  () -> warnIfOracleDisagrees(properties, configuredHostIp), "host-ip-oracle-check");
+          checker.setDaemon(true);
+          checker.start();
         }
 
         log.info("Using a configured host IP address: {}", configuredHostIp);
         return configuredHostIp;
       }
+    }
+  }
+
+  private static void warnIfOracleDisagrees(RuntimeProperties properties, HostIp configuredHostIp) {
+    try {
+      final var networkQueryResult = NetworkQueryHostIp.create(properties).queryNetworkHosts();
+      if (networkQueryResult.conclusiveHostIp().stream()
+          .anyMatch(hostIpFromNetwork -> !hostIpFromNetwork.equals(configuredHostIp))) {
+        log.warn(
+            "An IP address that was configured for this node ({}) differs from a public IP "
+                + "address reported by an external oracle ({}, services queried: {}). "
+                + "This indicates a likely misconfiguration. "
+                + "Make sure your `network.host_ip` property or "
+                + "`RADIXDLT_HOST_IP_ADDRESS` environment variable are set correctly.",
+            configuredHostIp,
+            networkQueryResult.conclusiveHostIp().orElseThrow(),
+            networkQueryResult.individualQueryResults());
+      }
+    } catch (RuntimeException e) {
+      log.warn("Could not cross-check the configured host IP with external oracles", e);
     }
   }
 }

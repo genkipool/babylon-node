@@ -349,61 +349,10 @@ impl ProtocolState {
         //   receipts of the past, which are immutable, and nothing writes during startup, hence
         //   `access_direct()` (the cooperative lock would serialise the threads).
         let database = protocol_update_context.database;
+        let network = protocol_update_context.network;
         let cache = database
             .access_direct()
             .get_protocol_update_readiness_cache();
-        let network = protocol_update_context.network;
-        let initial_statuses: Vec<(&ProtocolUpdateTrigger, InitialProtocolUpdateStatus, bool)> =
-            std::thread::scope(|scope| {
-                let handles: Vec<_> = protocol_update_triggers
-                    .iter()
-                    .map(|protocol_update| {
-                        let cached = cached_enactment(
-                            database.access_direct().deref(),
-                            &cache,
-                            network,
-                            protocol_update,
-                        );
-                        scope.spawn(move || match cached {
-                            Some(state_version) => (
-                                protocol_update,
-                                InitialProtocolUpdateStatus::ExpectedToHaveBeenEnactedAtStateVersion(
-                                    state_version,
-                                ),
-                                true,
-                            ),
-                            None => (
-                                protocol_update,
-                                compute_initial_protocol_update_status(
-                                    database.access_direct().deref(),
-                                    protocol_update,
-                                ),
-                                false,
-                            ),
-                        })
-                    })
-                    .collect();
-                handles
-                    .into_iter()
-                    .map(|h| h.join().expect("protocol update status thread panicked"))
-                    .collect()
-            });
-
-        let expected_already_enacted_protocol_updates: BTreeMap<StateVersion, ProtocolVersionName> =
-            initial_statuses
-                .iter()
-                .flat_map(|(protocol_update, status, _)| match status {
-                    InitialProtocolUpdateStatus::ExpectedToHaveBeenEnactedAtStateVersion(
-                        state_version,
-                    ) => Some((
-                        *state_version,
-                        protocol_update.next_protocol_version.clone(),
-                    )),
-                    InitialProtocolUpdateStatus::Pending(_)
-                    | InitialProtocolUpdateStatus::ExpiredUnenacted => None,
-                })
-                .collect();
-
         let enacted_protocol_updates: BTreeMap<StateVersion, ProtocolVersionName> =
             protocol_update_context
                 .database
@@ -420,6 +369,26 @@ impl ProtocolState {
                     (init_state_version, version_name)
                 })
                 .collect();
+
+        let mut initial_statuses =
+            evaluate_triggers(database, network, protocol_update_triggers, &cache);
+        let mut expected_already_enacted_protocol_updates = expected_enacted(&initial_statuses);
+        if expected_already_enacted_protocol_updates != enacted_protocol_updates
+            && initial_statuses.iter().any(|s| s.from_cache)
+        {
+            // A cached answer disagrees with the enacted updates: never trust it to explain a
+            // mismatch. Recompute everything from the ledger, exactly as without the cache.
+            tracing::warn!(
+                "protocol update readiness cache disagrees with the enacted updates; recomputing without it"
+            );
+            initial_statuses = evaluate_triggers(
+                database,
+                network,
+                protocol_update_triggers,
+                &IndexMap::new(),
+            );
+            expected_already_enacted_protocol_updates = expected_enacted(&initial_statuses);
+        }
 
         if expected_already_enacted_protocol_updates != enacted_protocol_updates {
             panic!(
@@ -478,22 +447,17 @@ impl ProtocolState {
         // Both checks above passed: remember the signalled-readiness enactments computed now.
         let newly_validated: Vec<(Hash, StateVersion)> = initial_statuses
             .iter()
-            .filter(|(_, _, from_cache)| !from_cache)
-            .filter_map(|(protocol_update, status, _)| {
-                match (status, &protocol_update.enactment_condition) {
-                    (
-                        InitialProtocolUpdateStatus::ExpectedToHaveBeenEnactedAtStateVersion(
-                            state_version,
-                        ),
-                        ProtocolUpdateEnactmentCondition::EnactAtStartOfEpochIfValidatorsReady {
-                            ..
-                        },
-                    ) => Some((
-                        readiness_cache_key(network, protocol_update),
-                        *state_version,
-                    )),
-                    _ => None,
-                }
+            .filter(|s| !s.from_cache)
+            .filter_map(|s| match (&s.status, &s.trigger.enactment_condition) {
+                (
+                    InitialProtocolUpdateStatus::ExpectedToHaveBeenEnactedAtStateVersion(
+                        state_version,
+                    ),
+                    ProtocolUpdateEnactmentCondition::EnactAtStartOfEpochIfValidatorsReady {
+                        ..
+                    },
+                ) => Some((readiness_cache_key(network, s.trigger), *state_version)),
+                _ => None,
             })
             .collect();
         if !newly_validated.is_empty() {
@@ -506,7 +470,8 @@ impl ProtocolState {
 
         let pending_protocol_updates = initial_statuses
             .into_iter()
-            .flat_map(|(protocol_update, status, _)| match status {
+            .map(|s| (s.trigger, s.status))
+            .flat_map(|(protocol_update, status)| match status {
                 InitialProtocolUpdateStatus::ExpectedToHaveBeenEnactedAtStateVersion(_) => None,
                 InitialProtocolUpdateStatus::Pending(state) => {
                     let name = protocol_update.next_protocol_version.clone();
@@ -694,12 +659,85 @@ fn update_thresholds_state_at_epoch_change(
     }
 }
 
+/// One trigger's initial status, and whether it came from the readiness cache.
+struct TriggerStatus<'a> {
+    trigger: &'a ProtocolUpdateTrigger,
+    status: InitialProtocolUpdateStatus,
+    from_cache: bool,
+}
+
+/// Evaluates every trigger, in parallel, in trigger order. Signalled-readiness triggers found in
+/// `cache` (and still backed by an epoch-change proof) are not re-scanned: that skips the scan's
+/// own integrity panics on missing or undecodable epoch-change receipts for already-enacted
+/// updates (defence in depth only; the enacted-updates juxtaposition still runs every boot).
+fn evaluate_triggers<'a>(
+    database: &DbLock<ActualStateManagerDatabase>,
+    network: &NetworkDefinition,
+    triggers: &'a [ProtocolUpdateTrigger],
+    cache: &IndexMap<Hash, StateVersion>,
+) -> Vec<TriggerStatus<'a>> {
+    std::thread::scope(|scope| {
+        let handles: Vec<_> = triggers
+            .iter()
+            .map(|trigger| {
+                let cached =
+                    cached_enactment(database.access_direct().deref(), cache, network, trigger);
+                scope.spawn(move || match cached {
+                    Some(state_version) => TriggerStatus {
+                        trigger,
+                        status:
+                            InitialProtocolUpdateStatus::ExpectedToHaveBeenEnactedAtStateVersion(
+                                state_version,
+                            ),
+                        from_cache: true,
+                    },
+                    None => TriggerStatus {
+                        trigger,
+                        status: compute_initial_protocol_update_status(
+                            database.access_direct().deref(),
+                            trigger,
+                        ),
+                        from_cache: false,
+                    },
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            // Keep the thread's own panic message (it carries the original diagnosis).
+            .map(|h| h.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
+            .collect()
+    })
+}
+
+/// The updates the configuration says must already have been enacted, by state version.
+fn expected_enacted(statuses: &[TriggerStatus<'_>]) -> BTreeMap<StateVersion, ProtocolVersionName> {
+    statuses
+        .iter()
+        .filter_map(|s| match s.status {
+            InitialProtocolUpdateStatus::ExpectedToHaveBeenEnactedAtStateVersion(state_version) => {
+                Some((state_version, s.trigger.next_protocol_version.clone()))
+            }
+            InitialProtocolUpdateStatus::Pending(_)
+            | InitialProtocolUpdateStatus::ExpiredUnenacted => None,
+        })
+        .collect()
+}
+
+/// Bumped whenever readiness evaluation changes, so old cached answers are never served.
+const READINESS_CACHE_FORMAT: &str = "radixd-readiness-cache-v1";
+
 /// The readiness cache key of a trigger: the network and the exact trigger configuration, so a
 /// changed configuration (or another network's database) never matches.
 fn readiness_cache_key(network: &NetworkDefinition, trigger: &ProtocolUpdateTrigger) -> Hash {
     hash(
-        scrypto_encode(&(network.id, network.logical_name.to_string(), trigger))
-            .expect("a protocol update trigger encodes"),
+        scrypto_encode(&(
+            READINESS_CACHE_FORMAT,
+            network.id,
+            network.logical_name.to_string(),
+            trigger,
+        ))
+        .expect("a protocol update trigger encodes"),
     )
 }
 
@@ -776,4 +814,71 @@ pub fn epoch_change_iter<'s, S: IterableProofStore + QueryableTransactionStore>(
             });
         (state_version, epoch_change_event)
     }))
+}
+
+#[cfg(test)]
+mod readiness_cache_tests {
+    use super::*;
+    use crate::store::column_families::ExtensionsDataKey;
+
+    fn trigger(name: &str, lower: u64) -> ProtocolUpdateTrigger {
+        ProtocolUpdateTrigger::of(
+            ProtocolVersionName::of(name).unwrap(),
+            ProtocolUpdateEnactmentCondition::EnactAtStartOfEpochIfValidatorsReady {
+                lower_bound_inclusive: Epoch::of(lower),
+                upper_bound_exclusive: Epoch::of(lower + 100),
+                readiness_thresholds: vec![SignalledReadinessThreshold {
+                    required_ratio_of_stake_supported: dec!("0.75"),
+                    required_consecutive_completed_epochs_of_support: 10,
+                }],
+            },
+        )
+    }
+
+    #[test]
+    fn the_key_changes_with_the_trigger_the_network_and_nothing_else() {
+        let mainnet = NetworkDefinition::mainnet();
+        let stokenet = NetworkDefinition::stokenet();
+        let a = trigger("anemone", 100);
+        assert_eq!(
+            readiness_cache_key(&mainnet, &a),
+            readiness_cache_key(&mainnet, &a.clone())
+        );
+        assert_ne!(
+            readiness_cache_key(&mainnet, &a),
+            readiness_cache_key(&stokenet, &a)
+        );
+        assert_ne!(
+            readiness_cache_key(&mainnet, &a),
+            readiness_cache_key(&mainnet, &trigger("anemone", 101))
+        );
+        assert_ne!(
+            readiness_cache_key(&mainnet, &a),
+            readiness_cache_key(&mainnet, &trigger("bottlenose", 100))
+        );
+    }
+
+    #[test]
+    fn the_cache_round_trips_and_a_corrupt_value_reads_as_empty() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = ActualStateManagerDatabase::new(
+            dir.path().to_path_buf(),
+            DatabaseConfig::default(),
+            &NetworkDefinition::simulator(),
+        )
+        .unwrap();
+        assert!(db.get_protocol_update_readiness_cache().is_empty());
+        let mut cache = IndexMap::new();
+        cache.insert(
+            readiness_cache_key(&NetworkDefinition::simulator(), &trigger("anemone", 5)),
+            StateVersion::of(42),
+        );
+        db.put_protocol_update_readiness_cache(&cache);
+        assert_eq!(db.get_protocol_update_readiness_cache(), cache);
+        db.put_raw_extension_data_for_test(
+            &ExtensionsDataKey::ProtocolUpdateReadinessCache,
+            b"not sbor",
+        );
+        assert!(db.get_protocol_update_readiness_cache().is_empty());
+    }
 }

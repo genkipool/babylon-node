@@ -775,6 +775,14 @@ impl<R: ReadableRocks> StateManagerDatabase<R> {
 }
 
 impl<R: WriteableRocks> StateManagerDatabase<R> {
+    /// Writes raw bytes under an extension key (tests only: to simulate a damaged value).
+    #[cfg(test)]
+    pub fn put_raw_extension_data_for_test(&self, key: &ExtensionsDataKey, bytes: &[u8]) {
+        self.open_rw_context()
+            .cf(ExtensionsDataCf)
+            .put(key, &bytes.to_vec());
+    }
+
     /// Replaces the validated enactment cache (see [`Self::get_protocol_update_readiness_cache`]).
     pub fn put_protocol_update_readiness_cache(&self, cache: &IndexMap<Hash, StateVersion>) {
         let db_context = self.open_rw_context();
