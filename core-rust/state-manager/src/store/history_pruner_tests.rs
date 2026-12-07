@@ -99,3 +99,76 @@ fn a_batch_prunes_its_range_atomically_keeps_what_it_must_and_resumes_idempotent
     // The node keeps committing on a pruned database.
     commit_round_updates_until_epoch(&state_manager, Epoch::of(14));
 }
+
+#[test]
+fn every_run_writes_the_status_radixd_reads_even_without_permission() {
+    let tmp = tempfile::tempdir().unwrap();
+    let state_manager = create_bootstrapped_state_manager_with_rounds_per_epoch(
+        StateManagerConfig::new_for_testing(tmp.path().to_str().unwrap()),
+        3,
+    );
+    commit_round_updates_until_epoch(&state_manager, Epoch::of(4));
+    let config = HistoryPrunerConfig {
+        keep_epochs: 1,
+        allowed_file: tmp.path().join("history_pruning_allowed"),
+        batch_versions: 10,
+        batches_per_run: 1,
+        pause_between_batches: Duration::ZERO,
+        interval: Duration::from_secs(60),
+    };
+    assert_eq!(
+        config.status_file(),
+        tmp.path().join("history_pruning_status.json")
+    );
+    let first = state_manager
+        .database
+        .lock()
+        .get_first_stored_transaction_version()
+        .unwrap();
+    let pruner = HistoryPruner::new(
+        state_manager.database.clone(),
+        config.clone(),
+        &NetworkDefinition::simulator(),
+    );
+    // No permission file: nothing pruned, but the status says so.
+    assert_eq!(pruner.run(), 0);
+    let status: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(config.status_file()).unwrap()).unwrap();
+    assert_eq!(status["schema"], 1);
+    assert_eq!(status["allowed"], serde_json::Value::Null);
+    // A ledger younger than the replay window has no floor yet.
+    assert_eq!(status["floor"], serde_json::Value::Null);
+    assert_eq!(status["keep_epochs"], 8_784);
+    assert_eq!(status["first_kept_version"], first.number());
+    // With permission the young ledger is still not pruned: the window protects it.
+    std::fs::write(&config.allowed_file, "999999999\n").unwrap();
+    assert_eq!(pruner.run(), 0);
+    let status: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(config.status_file()).unwrap()).unwrap();
+    assert_eq!(status["allowed"], 999_999_999);
+    assert_eq!(status["last_prune"], serde_json::Value::Null);
+}
+
+#[test]
+fn the_status_text_is_the_json_radixd_parses() {
+    let mut status = PruningStatus {
+        keep_epochs: 8_784,
+        first_kept_version: 10,
+        floor: Some(20),
+        allowed: None,
+        last_prune: None,
+        updated_unix: 1_800_000_000,
+    };
+    let v: serde_json::Value = serde_json::from_str(&status.to_json()).unwrap();
+    assert_eq!(v["floor"], 20);
+    assert_eq!(v["allowed"], serde_json::Value::Null);
+    assert_eq!(v["last_prune"], serde_json::Value::Null);
+    status.last_prune = Some(LastPrune {
+        transactions: 801,
+        ms: 303,
+        unix: 1_799_999_000,
+    });
+    let v: serde_json::Value = serde_json::from_str(&status.to_json()).unwrap();
+    assert_eq!(v["last_prune"]["transactions"], 801);
+    assert_eq!(v["last_prune"]["unix"], 1_799_999_000_u64);
+}

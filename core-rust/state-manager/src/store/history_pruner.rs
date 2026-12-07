@@ -126,6 +126,12 @@ impl HistoryPrunerConfig {
         })
     }
 
+    /// Where each run writes its [`PruningStatus`]: next to the allowed file.
+    pub fn status_file(&self) -> PathBuf {
+        self.allowed_file
+            .with_file_name("history_pruning_status.json")
+    }
+
     /// The epochs kept: the configured count, never less than the replay window and its margin.
     pub fn effective_keep_epochs(&self) -> u64 {
         self.keep_epochs
@@ -167,11 +173,64 @@ pub fn readiness_receipt_ranges(
     ranges
 }
 
+/// The last run that pruned something: transactions, milliseconds, Unix time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LastPrune {
+    pub transactions: u64,
+    pub ms: u64,
+    pub unix: u64,
+}
+
+/// What the pruner saw at its last run, for `radixd storage status`. Schema 1; versions are state
+/// versions. `allowed` is `null` while radixd has not given permission, `floor` while the ledger
+/// is younger than the kept window, `last_prune` while nothing was pruned since the node started.
+/// `updated_unix` is the last run, pruning or not.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PruningStatus {
+    pub keep_epochs: u64,
+    pub first_kept_version: u64,
+    pub floor: Option<u64>,
+    pub allowed: Option<u64>,
+    pub last_prune: Option<LastPrune>,
+    pub updated_unix: u64,
+}
+
+impl PruningStatus {
+    /// The JSON text, written by hand (the crate has no JSON dependency outside tests).
+    pub fn to_json(&self) -> String {
+        let opt = |v: Option<u64>| v.map_or("null".to_owned(), |n| n.to_string());
+        let last = self.last_prune.map_or("null".to_owned(), |l| {
+            format!(
+                "{{\"transactions\":{},\"ms\":{},\"unix\":{}}}",
+                l.transactions, l.ms, l.unix
+            )
+        });
+        format!(
+            "{{\"schema\":1,\"keep_epochs\":{},\"first_kept_version\":{},\"floor\":{},\"allowed\":{},\"last_prune\":{},\"updated_unix\":{}}}",
+            self.keep_epochs,
+            self.first_kept_version,
+            opt(self.floor),
+            opt(self.allowed),
+            last,
+            self.updated_unix,
+        )
+    }
+}
+
+/// Writes through a temporary file and a rename, so a reader never sees half a file.
+fn write_atomically(path: &Path, text: &str) -> std::io::Result<()> {
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, text)?;
+    std::fs::rename(&tmp, path)
+}
+
 /// The periodic pruner.
 pub struct HistoryPruner {
     database: Arc<DbLock<ActualStateManagerDatabase>>,
     config: HistoryPrunerConfig,
     triggers: Vec<ProtocolUpdateTrigger>,
+    /// Kept across runs, so a run with nothing to do does not hide the last real one.
+    last_prune: std::sync::Mutex<Option<LastPrune>>,
 }
 
 impl HistoryPruner {
@@ -184,6 +243,7 @@ impl HistoryPruner {
             database,
             config,
             triggers: resolve_protocol_config(network).protocol_update_triggers,
+            last_prune: std::sync::Mutex::new(None),
         }
     }
 
@@ -203,67 +263,89 @@ impl HistoryPruner {
 
     /// One run: up to `batches_per_run` batches towards the target. Returns the transactions
     /// pruned. Reads and deletes only history below the kept window, as the proofs GC does, so it
-    /// uses direct access without locking the database.
+    /// uses direct access without locking the database. Every run ends by writing the status
+    /// file radixd reads (`storage status`), even when it pruned nothing.
     pub fn run(&self) -> u64 {
-        let Some(allowed) = self.allowed() else {
-            return 0;
-        };
+        let started = std::time::Instant::now();
+        let allowed = self.allowed();
         let database = self.database.access_direct();
-        let Some(latest) = database.get_latest_epoch_proof() else {
-            return 0;
-        };
-        let current_epoch = latest.ledger_header.epoch.number();
-        let Some(floor_epoch) = current_epoch.checked_sub(self.config.effective_keep_epochs())
-        else {
-            return 0;
-        };
-        // The epoch-change transaction that starts the floor epoch, and everything after it, stay.
-        let Some(floor) = database
-            .get_epoch_proof(Epoch::of(floor_epoch))
-            .map(|proof| proof.ledger_header.state_version)
-        else {
-            return 0;
-        };
-        let target = floor.min(allowed);
+        let floor = database.get_latest_epoch_proof().and_then(|latest| {
+            let floor_epoch = latest
+                .ledger_header
+                .epoch
+                .number()
+                .checked_sub(self.config.effective_keep_epochs())?;
+            // The epoch-change transaction that starts the floor epoch, and everything after it,
+            // stay.
+            database
+                .get_epoch_proof(Epoch::of(floor_epoch))
+                .map(|proof| proof.ledger_header.state_version)
+        });
         let mut cursor = database
             .get_history_pruning_progress()
             .or_else(|| database.get_first_stored_transaction_version())
             .unwrap_or(StateVersion::of(1));
-        if cursor >= target {
-            return 0;
-        }
-        let keep = self.kept_receipt_versions(database.deref(), cursor, target);
-        let started = std::time::Instant::now();
+        let target = match (floor, allowed) {
+            (Some(floor), Some(allowed)) => Some(floor.min(allowed)),
+            _ => None,
+        };
         let from = cursor;
         let mut totals = HistoryBatchStats::default();
-        for _ in 0..self.config.batches_per_run {
-            if cursor >= target {
-                break;
+        if let Some(target) = target.filter(|t| cursor < *t) {
+            let keep = self.kept_receipt_versions(database.deref(), cursor, target);
+            for _ in 0..self.config.batches_per_run {
+                if cursor >= target {
+                    break;
+                }
+                let to = StateVersion::of(
+                    cursor
+                        .number()
+                        .saturating_add(self.config.batch_versions)
+                        .min(target.number()),
+                );
+                let stats = database.prune_history_batch(cursor, to, &keep);
+                totals.transactions += stats.transactions;
+                totals.hash_rows += stats.hash_rows;
+                totals.kept_receipts += stats.kept_receipts;
+                cursor = to;
+                std::thread::sleep(self.config.pause_between_batches);
             }
-            let to = StateVersion::of(
-                cursor
-                    .number()
-                    .saturating_add(self.config.batch_versions)
-                    .min(target.number()),
+            info!(
+                "history pruning: versions {}..{} pruned ({} transactions, {} hash index rows, {} epoch-change receipts kept) in {} ms; target {}; RSS {} MB",
+                from.number(),
+                cursor.number(),
+                totals.transactions,
+                totals.hash_rows,
+                totals.kept_receipts,
+                started.elapsed().as_millis(),
+                target.number(),
+                rss_mb(),
             );
-            let stats = database.prune_history_batch(cursor, to, &keep);
-            totals.transactions += stats.transactions;
-            totals.hash_rows += stats.hash_rows;
-            totals.kept_receipts += stats.kept_receipts;
-            cursor = to;
-            std::thread::sleep(self.config.pause_between_batches);
         }
-        info!(
-            "history pruning: versions {}..{} pruned ({} transactions, {} hash index rows, {} epoch-change receipts kept) in {} ms; target {}; RSS {} MB",
-            from.number(),
-            cursor.number(),
-            totals.transactions,
-            totals.hash_rows,
-            totals.kept_receipts,
-            started.elapsed().as_millis(),
-            target.number(),
-            rss_mb(),
-        );
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        let mut last_prune = self
+            .last_prune
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if totals.transactions > 0 {
+            *last_prune = Some(LastPrune {
+                transactions: totals.transactions,
+                ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+                unix: now,
+            });
+        }
+        let status = PruningStatus {
+            keep_epochs: self.config.effective_keep_epochs(),
+            first_kept_version: cursor.number(),
+            floor: floor.map(|v| v.number()),
+            allowed: allowed.map(|v| v.number()),
+            last_prune: *last_prune,
+            updated_unix: now,
+        };
+        // Best effort: radixd only shows it; a full disk must not stop pruning.
+        let _ = write_atomically(&self.config.status_file(), &status.to_json());
         totals.transactions
     }
 
