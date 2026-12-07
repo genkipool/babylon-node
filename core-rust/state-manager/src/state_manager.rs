@@ -66,6 +66,7 @@ use std::num::NonZeroUsize;
 
 use crate::jni::LedgerSyncLimitsConfig;
 use crate::jni_prelude::*;
+use crate::store::history_pruner::{HistoryPruner, HistoryPrunerConfig};
 use crate::store::jmt_gc::*;
 use crate::store::proofs_gc::{LedgerProofsGc, LedgerProofsGcConfig};
 
@@ -207,6 +208,7 @@ impl StateManager {
             scenarios_execution_config,
         } = config;
         let db_path = PathBuf::from(database_backend_config.rocks_db_path);
+        let history_db_path = db_path.clone();
         // Startup timing (radixd F1): one line per phase, to see where boot time goes.
         let boot = std::time::Instant::now();
         let mut lap = std::time::Instant::now();
@@ -392,6 +394,19 @@ impl StateManager {
                 ledger_proofs_gc.run();
             },
         );
+
+        // ... and, when radixd turns it on, for pruning old history (radixd F1, plan §3.5.6):
+        if let Some(pruning_config) = HistoryPrunerConfig::from_env(&history_db_path) {
+            info!("history pruning on: {pruning_config:?}");
+            let history_pruner =
+                HistoryPruner::new(database.clone(), pruning_config, &network_definition);
+            scheduler.named("history_pruner").start_periodic(
+                history_pruner.interval(),
+                move || {
+                    history_pruner.run();
+                },
+            );
+        }
 
         let state_manager = Self {
             network_definition,

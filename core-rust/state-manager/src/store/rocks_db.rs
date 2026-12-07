@@ -459,6 +459,14 @@ const ALL_STATE_MANAGER_COLUMN_FAMILIES: [&str; 26] = [
 
 pub type ActualStateManagerDatabase = StateManagerDatabase<DirectRocks>;
 
+/// What one history pruning batch removed.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct HistoryBatchStats {
+    pub transactions: u64,
+    pub hash_rows: u64,
+    pub kept_receipts: u64,
+}
+
 impl<'db> Snapshottable<'db> for StateManagerDatabase<DirectRocks> {
     type Snapshot = StateManagerDatabase<SnapshotRocks<'db>>;
 
@@ -524,6 +532,109 @@ impl ActualStateManagerDatabase {
         state_manager_database.ensure_entity_listing_indices();
 
         Ok(state_manager_database)
+    }
+
+    /// The history pruner's cursor: every transaction below it is pruned. `None` before the
+    /// first pruning batch.
+    pub fn get_history_pruning_progress(&self) -> Option<StateVersion> {
+        self.open_read_context()
+            .cf(ExtensionsDataCf)
+            .get(&ExtensionsDataKey::HistoryPruningProgress)
+            .and_then(|bytes| <[u8; 8]>::try_from(bytes.as_slice()).ok())
+            .map(|be| StateVersion::of(u64::from_be_bytes(be)))
+    }
+
+    /// One history pruning batch: deletes the history of the transactions in `[from, to)` and
+    /// moves the cursor to `to`, all in one atomic write. A crash leaves either nothing or the
+    /// whole batch done, so the pruner resumes from the cursor without repeating or skipping.
+    ///
+    /// Deleted: raw transactions, identifiers, local executions, both accumulator slices, the
+    /// receipts (except `keep_receipts`, the epoch-change receipts the boot's readiness scan
+    /// reads), and the hash index rows of exactly these transactions, found from their
+    /// identifiers (no table scan). `finalized_subintent_hashes` is tiny, and its rows below `to`
+    /// are found by reading it whole. State, proofs and everything at or above `to` are untouched.
+    pub fn prune_history_batch(
+        &self,
+        from: StateVersion,
+        to: StateVersion,
+        keep_receipts: &[StateVersion],
+    ) -> HistoryBatchStats {
+        let mut stats = HistoryBatchStats::default();
+        let db_context = self.open_rw_context();
+        for (version, identifiers) in db_context
+            .cf(CommittedTransactionIdentifiersCf)
+            .iterate_from(&from, Direction::Forward)
+        {
+            if version >= to {
+                break;
+            }
+            stats.transactions += 1;
+            let hashes = &identifiers.transaction_hashes;
+            if let Some(user) = hashes.as_user() {
+                db_context
+                    .cf(IntentHashesCf)
+                    .delete(&user.transaction_intent_hash);
+                db_context
+                    .cf(NotarizedTransactionHashesCf)
+                    .delete(&user.notarized_transaction_hash);
+                stats.hash_rows += 2;
+            }
+            db_context
+                .cf(LedgerTransactionHashesCf)
+                .delete(&hashes.ledger_transaction_hash);
+            stats.hash_rows += 1;
+        }
+        // Hash-keyed, so not iterable in order through the typed API: read raw, whole (it is
+        // tiny), and delete the rows of finalized subintents below `to`.
+        let subintents = self
+            .rocks
+            .cf_handle(<FinalizedSubintentHashesCf as TypedCf>::NAME);
+        for (key, value) in self.rocks.iterator_cf(subintents, IteratorMode::Start) {
+            let below = <[u8; 8]>::try_from(value.as_ref())
+                .is_ok_and(|be| u64::from_be_bytes(be) < to.number());
+            if let (true, Ok(hash)) = (below, <[u8; 32]>::try_from(key.as_ref())) {
+                db_context
+                    .cf(FinalizedSubintentHashesCf)
+                    .delete(&SubintentHash(Hash(hash)));
+                stats.hash_rows += 1;
+            }
+        }
+        db_context
+            .cf(RawLedgerTransactionsCf)
+            .delete_range(&from, &to);
+        db_context
+            .cf(CommittedTransactionIdentifiersCf)
+            .delete_range(&from, &to);
+        db_context
+            .cf(LocalTransactionExecutionsCf)
+            .delete_range(&from, &to);
+        db_context
+            .cf(TransactionAccuTreeSlicesCf)
+            .delete_range(&from, &to);
+        db_context
+            .cf(ReceiptAccuTreeSlicesCf)
+            .delete_range(&from, &to);
+        // Receipts: deleted around the kept ones.
+        let mut start = from;
+        for kept in keep_receipts.iter().filter(|v| **v >= from && **v < to) {
+            if start < *kept {
+                db_context
+                    .cf(TransactionReceiptsCf)
+                    .delete_range(&start, kept);
+            }
+            start = kept.next().expect("state version overflow");
+            stats.kept_receipts += 1;
+        }
+        if start < to {
+            db_context
+                .cf(TransactionReceiptsCf)
+                .delete_range(&start, &to);
+        }
+        db_context.cf(ExtensionsDataCf).put(
+            &ExtensionsDataKey::HistoryPruningProgress,
+            &to.number().to_be_bytes().to_vec(),
+        );
+        stats
     }
 
     /// Creates a readonly [`StateManagerDatabase`] that allows only reading from the store, while

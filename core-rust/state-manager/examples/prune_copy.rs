@@ -263,20 +263,26 @@ fn main() {
 mod tests {
     use super::*;
 
-    fn signalled(name: ProtocolVersionName, lower: u64, upper: u64, supports: &[u64]) -> ProtocolUpdateTrigger {
+    fn signalled(
+        name: ProtocolVersionName,
+        lower: u64,
+        upper: u64,
+        supports: &[u64],
+    ) -> ProtocolUpdateTrigger {
         ProtocolUpdateTrigger {
             next_protocol_version: name,
-            enactment_condition: ProtocolUpdateEnactmentCondition::EnactAtStartOfEpochIfValidatorsReady {
-                lower_bound_inclusive: Epoch::of(lower),
-                upper_bound_exclusive: Epoch::of(upper),
-                readiness_thresholds: supports
-                    .iter()
-                    .map(|s| SignalledReadinessThreshold {
-                        required_ratio_of_stake_supported: dec!(0.75),
-                        required_consecutive_completed_epochs_of_support: *s,
-                    })
-                    .collect(),
-            },
+            enactment_condition:
+                ProtocolUpdateEnactmentCondition::EnactAtStartOfEpochIfValidatorsReady {
+                    lower_bound_inclusive: Epoch::of(lower),
+                    upper_bound_exclusive: Epoch::of(upper),
+                    readiness_thresholds: supports
+                        .iter()
+                        .map(|s| SignalledReadinessThreshold {
+                            required_ratio_of_stake_supported: dec!(0.75),
+                            required_consecutive_completed_epochs_of_support: *s,
+                        })
+                        .collect(),
+                },
         }
     }
 
@@ -287,9 +293,10 @@ mod tests {
             signalled(ProtocolVersionName::bottlenose(), 104_291, 112_355, &[4032]),
             ProtocolUpdateTrigger {
                 next_protocol_version: ProtocolVersionName::eagle_ray(),
-                enactment_condition: ProtocolUpdateEnactmentCondition::EnactAtStartOfEpochUnconditionally(
-                    Epoch::of(300_000),
-                ),
+                enactment_condition:
+                    ProtocolUpdateEnactmentCondition::EnactAtStartOfEpochUnconditionally(Epoch::of(
+                        300_000,
+                    )),
             },
         ];
         let enacted = [

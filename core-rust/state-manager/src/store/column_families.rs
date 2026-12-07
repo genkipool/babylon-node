@@ -267,6 +267,9 @@ pub enum ExtensionsDataKey {
     /// Enactment versions of signalled-readiness protocol updates already validated against the
     /// stored protocol update proofs (radixd F1: avoids re-reading thousands of epoch receipts).
     ProtocolUpdateReadinessCache,
+    /// The history pruner's cursor: every transaction below this state version is pruned
+    /// (radixd F1, production pruning).
+    HistoryPruningProgress,
 }
 
 // IMPORTANT NOTE: the strings defined below are used as database identifiers. Any change would
@@ -288,6 +291,7 @@ impl fmt::Display for ExtensionsDataKey {
                 "entity_listing_indices_last_processed_state_version"
             }
             Self::ProtocolUpdateReadinessCache => "protocol_update_readiness_cache",
+            Self::HistoryPruningProgress => "history_pruning_progress",
         };
         write!(f, "{str}")
     }
@@ -316,6 +320,7 @@ impl TypedCf for ExtensionsDataCf {
             ExtensionsDataKey::StateTreeAssociatedValuesStatus,
             ExtensionsDataKey::EntityListingIndicesLastProcessedStateVersion,
             ExtensionsDataKey::ProtocolUpdateReadinessCache,
+            ExtensionsDataKey::HistoryPruningProgress,
         ])
     }
 
