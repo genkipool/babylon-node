@@ -68,6 +68,341 @@ use crate::store::column_families::*;
 use crate::store::historical_state::StateTreeBasedSubstateDatabase;
 use crate::store::traits::*;
 use rocksdb::*;
+use std::sync::OnceLock;
+
+// ---------------------------------------------------------------------------------------------
+// RocksDB tuning (zstd, large blocks for archival CFs, shared block cache, capped WAL in its own
+// directory, bounded info-LOG rotation, optional periodic compaction, optional one-shot verified
+// recompression). Every knob is controlled by an environment variable; see the accompanying
+// documentation for defaults and the deployment runbook.
+// ---------------------------------------------------------------------------------------------
+
+/// Block cache shared by all column families (instead of one small cache per CF).
+static BLOCK_CACHE: OnceLock<Cache> = OnceLock::new();
+
+/// Reads an env var expressed in MiB and returns the value converted to bytes.
+fn env_mb_as_bytes(var_name: &str, default_mb: u64) -> u64 {
+    std::env::var(var_name)
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+        .unwrap_or(default_mb)
+        * 1024
+        * 1024
+}
+
+/// Reads a "0"/"1"-style env var as a boolean flag (anything other than "0" means true).
+fn env_flag(var_name: &str, default: bool) -> bool {
+    match std::env::var(var_name) {
+        Ok(v) => v != "0",
+        Err(_) => default,
+    }
+}
+
+fn shared_block_cache() -> &'static Cache {
+    BLOCK_CACHE.get_or_init(|| {
+        let cache_bytes = env_mb_as_bytes("RADIXDLT_ROCKSDB_BLOCK_CACHE_SIZE_MB", 2048);
+        Cache::new_lru_cache(cache_bytes as usize)
+    })
+}
+
+fn tuned_cf_options(block_size_bytes: usize, target_file_bytes: Option<u64>) -> Options {
+    let mut cf_opts = Options::default();
+
+    // Larger SST files for the archival CFs: a mainnet ledger in 64 MiB targets measured 62 085
+    // SST files with a 10.5 MB median (2026-12-07), close to the open-file limit. The target only
+    // shapes new compaction output; keys, values and reads are unchanged.
+    if let Some(bytes) = target_file_bytes {
+        cf_opts.set_target_file_size_base(bytes);
+    }
+
+    if env_flag("RADIXDLT_ROCKSDB_ALL_LEVEL_ZSTD", true) {
+        cf_opts.set_compression_type(DBCompressionType::Zstd);
+        cf_opts.set_bottommost_compression_type(DBCompressionType::Zstd);
+    }
+
+    let mut block_opts = BlockBasedOptions::default();
+    block_opts.set_block_size(block_size_bytes);
+    block_opts.set_block_cache(shared_block_cache());
+    cf_opts.set_block_based_table_factory(&block_opts);
+
+    if let Ok(write_buffer_mb) = std::env::var("RADIXDLT_ROCKSDB_DB_WRITE_BUFFER_SIZE_MB") {
+        if let Ok(write_buffer_mb) = write_buffer_mb.parse::<u64>() {
+            cf_opts.set_write_buffer_size((write_buffer_mb * 1024 * 1024) as usize);
+        }
+    }
+
+    // Opt-in: SST files older than this become eligible for RocksDB's normal (throttled,
+    // non-blocking) background compaction, so old data converges onto the current options.
+    // Unset or 0 = disabled (RocksDB default).
+    if let Ok(hours) = std::env::var("RADIXDLT_ROCKSDB_PERIODIC_COMPACTION_HOURS") {
+        if let Ok(hours) = hours.parse::<u64>() {
+            cf_opts.set_periodic_compaction_seconds(hours * 3600);
+        }
+    }
+
+    cf_opts
+}
+
+fn column_family_descriptors(names: &[&str]) -> Vec<ColumnFamilyDescriptor> {
+    let archival_block_size: usize = std::env::var("RADIXDLT_ROCKSDB_LARGE_BLOCK_SIZE_KB")
+        .ok()
+        .and_then(|v| v.parse::<usize>().ok())
+        .unwrap_or(64)
+        * 1024;
+    const DEFAULT_BLOCK_SIZE: usize = 4 * 1024;
+    // 0 keeps RocksDB's default (64 MiB) for the archival CFs too.
+    let archival_target_file_mb = std::env::var("RADIXDLT_ROCKSDB_TARGET_FILE_SIZE_MB")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+        .unwrap_or(256);
+    let archival_target_file_bytes =
+        (archival_target_file_mb > 0).then(|| archival_target_file_mb * 1024 * 1024);
+
+    // 22 of the 26 column families: everything append-only/historical plus the 3 index CFs.
+    // Excluded (tiny, single-record or metadata): VertexStoreCf, ExtensionsDataCf,
+    // ExecutedScenariosCf, LedgerProofsGcProgressCf.
+    let archival: &[&str] = &[
+        RawLedgerTransactionsCf::NAME,
+        CommittedTransactionIdentifiersCf::NAME,
+        TransactionReceiptsCf::NAME,
+        LocalTransactionExecutionsCf::NAME,
+        IntentHashesCf::NAME,
+        NotarizedTransactionHashesCf::NAME,
+        LedgerTransactionHashesCf::NAME,
+        FinalizedSubintentHashesCf::NAME,
+        LedgerProofsCf::NAME,
+        EpochLedgerProofsCf::NAME,
+        ProtocolUpdateInitLedgerProofsCf::NAME,
+        ProtocolUpdateExecutionLedgerProofsCf::NAME,
+        TransactionAccuTreeSlicesCf::NAME,
+        ReceiptAccuTreeSlicesCf::NAME,
+        StateTreeNodesCf::NAME,
+        StaleStateTreePartsCf::NAME,
+        SubstatesCf::NAME,
+        SubstateNodeAncestryRecordsCf::NAME,
+        AssociatedStateTreeValuesCf::NAME,
+        AccountChangeStateVersionsCf::NAME,
+        TypeAndCreationIndexedEntitiesCf::NAME,
+        BlueprintAndCreationIndexedObjectsCf::NAME,
+    ];
+
+    names
+        .iter()
+        .map(|cf| {
+            let (block_size, target_file_bytes) = if archival.contains(cf) {
+                (archival_block_size, archival_target_file_bytes)
+            } else {
+                (DEFAULT_BLOCK_SIZE, None)
+            };
+            ColumnFamilyDescriptor::new(
+                cf.to_string(),
+                tuned_cf_options(block_size, target_file_bytes),
+            )
+        })
+        .collect()
+}
+
+/// Moves write-ahead logs left in the database directory (by a stock build, which keeps them there)
+/// into `wal_dir` before the database opens. RocksDB only replays logs found in `wal_dir`, so a
+/// log left behind would be skipped and its unflushed writes lost, leaving column families out of
+/// step. Runs while nothing has the database open. WAL files are `<number>.log`; RocksDB's info
+/// logs (`LOG`, `LOG.old.*`) are not touched.
+fn relocate_write_ahead_logs(db_dir: &std::path::Path, wal_dir: &std::path::Path) {
+    let Ok(entries) = std::fs::read_dir(db_dir) else {
+        return; // a new database: nothing to move
+    };
+    let logs: Vec<std::path::PathBuf> = entries
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| {
+            p.extension().is_some_and(|x| x == "log")
+                && p.file_stem()
+                    .and_then(|s| s.to_str())
+                    .is_some_and(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()))
+        })
+        .collect();
+    if logs.is_empty() {
+        return;
+    }
+    std::fs::create_dir_all(wal_dir).expect("cannot create the WAL directory");
+    for log in logs {
+        let target = wal_dir.join(log.file_name().expect("a WAL file has a name"));
+        if target.exists() {
+            panic!(
+                "WAL {} exists both in the database directory and in {}: refusing to guess which to replay",
+                log.display(),
+                wal_dir.display()
+            );
+        }
+        std::fs::rename(&log, &target).expect("cannot move a WAL file into the WAL directory");
+        info!(
+            "moved write-ahead log {} into {}",
+            log.display(),
+            wal_dir.display()
+        );
+    }
+}
+
+fn tuned_db_options(wal_dir: &std::path::Path) -> Options {
+    let mut db_opts = Options::default();
+    db_opts.create_if_missing(true);
+    db_opts.create_missing_column_families(true);
+
+    db_opts.set_wal_dir(wal_dir);
+
+    let max_wal_bytes = env_mb_as_bytes("RADIXDLT_ROCKSDB_MAX_TOTAL_WAL_SIZE_MB", 1024);
+    db_opts.set_max_total_wal_size(max_wal_bytes);
+
+    let max_open_files: i32 = std::env::var("RADIXDLT_ROCKSDB_MAX_OPEN_FILES")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(20_000);
+    db_opts.set_max_open_files(max_open_files);
+
+    // RocksDB keeps up to 1000 rotated info logs (LOG.old.*) by default, one per DB open.
+    db_opts.set_keep_log_file_num(10);
+
+    db_opts
+}
+
+/// Extracts the numeric part of an SST file name as reported by `DB::live_files()`
+/// (e.g. `"/000218.sst"` -> `218`).
+fn sst_file_number(name: &str) -> Option<u64> {
+    name.trim_start_matches('/')
+        .strip_suffix(".sst")?
+        .parse()
+        .ok()
+}
+
+/// One-shot, self-verifying rewrite of every SST file with the currently configured
+/// compression and block size.
+///
+/// `compact_range_cf_opt()` returns nothing (both the Rust binding and the RocksDB C API drop
+/// the `Status` of `CompactRange`), so a failed or aborted compaction is indistinguishable from
+/// a successful one at the call site. For that reason this function verifies the outcome
+/// itself: every SST file which existed before the compaction of a column family (i.e. has a
+/// file number not greater than the highest one seen at start) must be gone afterwards.
+///
+/// Only if all column families pass that check, a marker file is written next to the database
+/// directory. While the marker exists, this function is a no-op, so a leftover
+/// `RADIX_RUN_FULL_COMPACTION_ONCE=1` does not trigger another multi-hour compaction.
+fn run_one_shot_recompression(db: &DB, root_path: &std::path::Path) {
+    const TAG: &str = "[rocksdb-tuning]";
+    let marker_path = root_path.with_file_name("state_manager_recompression.done");
+    if marker_path.exists() {
+        eprintln!(
+            "{TAG} marker {} exists: recompression already verified, skipping.",
+            marker_path.display()
+        );
+        return;
+    }
+
+    let files_before = match db.live_files() {
+        Ok(files) => files,
+        Err(err) => {
+            eprintln!("{TAG} could not list live files ({err}); NOT compacting.");
+            return;
+        }
+    };
+    let max_old_file_number = files_before
+        .iter()
+        .filter_map(|file| sst_file_number(&file.name))
+        .max()
+        .unwrap_or(0);
+    let total_bytes_before: u64 = files_before.iter().map(|file| file.size as u64).sum();
+    eprintln!(
+        "{TAG} one-shot recompression starting: {} SST files, {} bytes, highest pre-existing file number {}. This can take hours on a large ledger.",
+        files_before.len(),
+        total_bytes_before,
+        max_old_file_number
+    );
+
+    // Without `Force`, RocksDB's default (`kIfHaveCompactionFilter`) skips the bottommost level,
+    // which is where almost all historical data lives, making a "full compaction" a near no-op.
+    let mut compact_opts = CompactOptions::default();
+    compact_opts.set_bottommost_level_compaction(BottommostLevelCompaction::Force);
+
+    let overall_start = std::time::Instant::now();
+    let mut all_rewritten = true;
+    for name in ALL_STATE_MANAGER_COLUMN_FAMILIES {
+        let cf = db.cf_handle(name).expect("column family handle must exist");
+        let bytes_before: u64 = files_before
+            .iter()
+            .filter(|file| file.column_family_name == name)
+            .map(|file| file.size as u64)
+            .sum();
+        eprintln!("{TAG} compacting '{name}' ({bytes_before} bytes, forcing bottommost level) ...");
+        let cf_start = std::time::Instant::now();
+        db.compact_range_cf_opt(cf, None::<&[u8]>, None::<&[u8]>, &compact_opts);
+        let elapsed = cf_start.elapsed();
+
+        let files_after = match db.live_files() {
+            Ok(files) => files,
+            Err(err) => {
+                eprintln!(
+                    "{TAG} FAILED '{name}': could not list live files after compaction ({err})."
+                );
+                all_rewritten = false;
+                continue;
+            }
+        };
+        let cf_files_after = files_after
+            .iter()
+            .filter(|file| file.column_family_name == name)
+            .collect::<Vec<_>>();
+        let bytes_after: u64 = cf_files_after.iter().map(|file| file.size as u64).sum();
+        // A file whose number cannot be parsed is conservatively treated as "not rewritten".
+        let not_rewritten = cf_files_after
+            .iter()
+            .filter(|file| {
+                sst_file_number(&file.name).is_none_or(|number| number <= max_old_file_number)
+            })
+            .collect::<Vec<_>>();
+        let not_rewritten_bytes: u64 = not_rewritten.iter().map(|file| file.size as u64).sum();
+        let background_errors = db
+            .property_int_value_cf(cf, "rocksdb.background-errors")
+            .ok()
+            .flatten()
+            .unwrap_or(0);
+
+        if not_rewritten.is_empty() && background_errors == 0 {
+            eprintln!(
+                "{TAG} OK '{name}': {bytes_before} -> {bytes_after} bytes in {elapsed:?}, all pre-existing files rewritten."
+            );
+        } else {
+            all_rewritten = false;
+            let examples = not_rewritten
+                .iter()
+                .take(5)
+                .map(|file| format!("{} (L{})", file.name, file.level))
+                .collect::<Vec<_>>()
+                .join(", ");
+            eprintln!(
+                "{TAG} FAILED '{name}': {} pre-existing files ({not_rewritten_bytes} bytes) were NOT rewritten after {elapsed:?}; background errors: {background_errors}; examples: [{examples}]",
+                not_rewritten.len()
+            );
+        }
+    }
+
+    if all_rewritten {
+        match std::fs::write(&marker_path, b"recompression verified\n") {
+            Ok(()) => eprintln!(
+                "{TAG} full recompression VERIFIED in {:?}; marker written to {}.",
+                overall_start.elapsed(),
+                marker_path.display()
+            ),
+            Err(err) => eprintln!(
+                "{TAG} full recompression VERIFIED in {:?}, but the marker {} could not be written ({err}); unset RADIX_RUN_FULL_COMPACTION_ONCE manually.",
+                overall_start.elapsed(),
+                marker_path.display()
+            ),
+        }
+    } else {
+        eprintln!(
+            "{TAG} recompression INCOMPLETE after {:?}: marker NOT written. Keep the RocksDB LOG file of this run (grep it for 'Manual compaction') before restarting.",
+            overall_start.elapsed()
+        );
+    }
+}
 
 /// A listing of all column family names used by the Node.
 ///
@@ -161,16 +496,20 @@ impl ActualStateManagerDatabase {
         config: DatabaseConfig,
         network: &NetworkDefinition,
     ) -> Result<Self, DatabaseConfigValidationError> {
-        let mut db_opts = Options::default();
-        db_opts.create_if_missing(true);
-        db_opts.create_missing_column_families(true);
-
-        let column_families: Vec<ColumnFamilyDescriptor> = ALL_STATE_MANAGER_COLUMN_FAMILIES
-            .iter()
-            .map(|cf| ColumnFamilyDescriptor::new(cf.to_string(), Options::default()))
-            .collect();
+        let wal_dir = root_path.join("wal");
+        relocate_write_ahead_logs(root_path.as_path(), &wal_dir);
+        let db_opts = tuned_db_options(&wal_dir);
+        let column_families = column_family_descriptors(&ALL_STATE_MANAGER_COLUMN_FAMILIES);
 
         let db = DB::open_cf_descriptors(&db_opts, root_path.as_path(), column_families).unwrap();
+
+        if std::env::var("RADIX_RUN_FULL_COMPACTION_ONCE")
+            .ok()
+            .as_deref()
+            == Some("1")
+        {
+            run_one_shot_recompression(&db, root_path.as_path());
+        }
 
         let state_manager_database = StateManagerDatabase {
             config,
@@ -836,7 +1175,100 @@ impl<'r> Iterator for RocksDBCommittedTransactionBundleIterator<'r> {
     }
 }
 
+/// Walks raw transactions, on-ledger receipts and identifiers in step (N10a). Stops after the first
+/// inconsistency it reports.
+pub struct RocksDBLedgerTransactionBundleIterator<'r> {
+    state_version: StateVersion,
+    failed: bool,
+    txns_iter: Box<dyn Iterator<Item = (StateVersion, RawLedgerTransaction)> + 'r>,
+    ledger_receipts_iter: Box<dyn Iterator<Item = (StateVersion, LedgerTransactionReceipt)> + 'r>,
+    identifiers_iter:
+        Box<dyn Iterator<Item = (StateVersion, CommittedTransactionIdentifiers)> + 'r>,
+}
+
+impl<'r> RocksDBLedgerTransactionBundleIterator<'r> {
+    fn new<R: ReadableRocks, W: WriteSupport>(
+        from_state_version: StateVersion,
+        db_context: TypedDbContext<'r, R, W>,
+    ) -> Self {
+        Self {
+            state_version: from_state_version,
+            failed: false,
+            txns_iter: db_context
+                .cf(RawLedgerTransactionsCf)
+                .iterate_from(&from_state_version, Direction::Forward),
+            ledger_receipts_iter: db_context
+                .cf(TransactionReceiptsCf)
+                .iterate_from(&from_state_version, Direction::Forward),
+            identifiers_iter: db_context
+                .cf(CommittedTransactionIdentifiersCf)
+                .iterate_from(&from_state_version, Direction::Forward),
+        }
+    }
+
+    fn inconsistency(
+        &mut self,
+        column: &'static str,
+        found: Option<StateVersion>,
+    ) -> Option<Result<LedgerTransactionBundle, StoreInconsistency>> {
+        self.failed = true;
+        Some(Err(StoreInconsistency {
+            expected_state_version: self.state_version,
+            column,
+            found_state_version: found,
+        }))
+    }
+}
+
+impl<'r> Iterator for RocksDBLedgerTransactionBundleIterator<'r> {
+    type Item = Result<LedgerTransactionBundle, StoreInconsistency>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        if self.failed {
+            return None;
+        }
+        let expected = self.state_version;
+        let (txn_version, raw) = self.txns_iter.next()?;
+        if txn_version != expected {
+            return self.inconsistency(RawLedgerTransactionsCf::NAME, Some(txn_version));
+        }
+        let ledger_receipt = match self.ledger_receipts_iter.next() {
+            Some((version, receipt)) if version == expected => receipt,
+            other => return self.inconsistency(TransactionReceiptsCf::NAME, other.map(|(v, _)| v)),
+        };
+        let identifiers = match self.identifiers_iter.next() {
+            Some((version, identifiers)) if version == expected => identifiers,
+            other => {
+                return self.inconsistency(
+                    CommittedTransactionIdentifiersCf::NAME,
+                    other.map(|(v, _)| v),
+                )
+            }
+        };
+        match expected.next() {
+            Ok(next) => self.state_version = next,
+            Err(_) => self.failed = true,
+        }
+        Some(Ok(LedgerTransactionBundle {
+            state_version: expected,
+            raw,
+            ledger_receipt,
+            identifiers,
+        }))
+    }
+}
+
 impl<R: ReadableRocks> IterableTransactionStore for StateManagerDatabase<R> {
+    fn get_ledger_transaction_bundle_iter(
+        &self,
+        from_state_version: StateVersion,
+    ) -> Box<dyn Iterator<Item = Result<LedgerTransactionBundle, StoreInconsistency>> + '_> {
+        Box::new(RocksDBLedgerTransactionBundleIterator::new(
+            from_state_version,
+            self.open_read_context(),
+        ))
+    }
+
     fn get_committed_transaction_bundle_iter(
         &self,
         from_state_version: StateVersion,
@@ -1794,5 +2226,50 @@ impl<R: ReadableRocks> LeafSubstateValueStore for StateManagerDatabase<R> {
         self.open_read_context()
             .cf(AssociatedStateTreeValuesCf)
             .get(tree_node_key)
+    }
+}
+
+#[cfg(test)]
+mod wal_relocation_tests {
+    use super::relocate_write_ahead_logs;
+
+    #[test]
+    fn moves_only_numbered_logs_and_keeps_their_bytes() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path();
+        std::fs::write(db.join("000123.log"), b"wal-bytes").unwrap();
+        std::fs::write(db.join("LOG"), b"info").unwrap();
+        std::fs::write(db.join("LOG.old.1"), b"info").unwrap();
+        std::fs::write(db.join("000124.sst"), b"sst").unwrap();
+        let wal = db.join("wal");
+        relocate_write_ahead_logs(db, &wal);
+        assert_eq!(std::fs::read(wal.join("000123.log")).unwrap(), b"wal-bytes");
+        assert!(!db.join("000123.log").exists());
+        assert!(
+            db.join("LOG").exists()
+                && db.join("LOG.old.1").exists()
+                && db.join("000124.sst").exists()
+        );
+        // Idempotent: a second open finds nothing left to move.
+        relocate_write_ahead_logs(db, &wal);
+        assert!(wal.join("000123.log").exists());
+    }
+
+    #[test]
+    fn a_new_database_needs_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        relocate_write_ahead_logs(&dir.path().join("missing"), &dir.path().join("wal"));
+        assert!(!dir.path().join("wal").exists());
+    }
+
+    #[test]
+    #[should_panic(expected = "refusing to guess")]
+    fn a_log_in_both_places_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let wal = dir.path().join("wal");
+        std::fs::create_dir_all(&wal).unwrap();
+        std::fs::write(dir.path().join("000001.log"), b"a").unwrap();
+        std::fs::write(wal.join("000001.log"), b"b").unwrap();
+        relocate_write_ahead_logs(dir.path(), &wal);
     }
 }

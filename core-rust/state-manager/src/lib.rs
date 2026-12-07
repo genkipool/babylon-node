@@ -64,7 +64,8 @@
 
 extern crate core;
 
-mod accumulator_tree;
+// Public so a reader of the ledger stream (N10a) can recompute the signed accumulator roots.
+pub mod accumulator_tree;
 mod commit_bundle;
 mod committer;
 mod formatter;
@@ -77,6 +78,7 @@ mod protocol;
 pub mod query;
 mod receipt;
 mod staging;
+pub use staging::EpochAwareAccuTreeFactory;
 pub mod state_manager;
 pub mod store;
 mod system_commits;

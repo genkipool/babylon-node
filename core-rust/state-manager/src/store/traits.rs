@@ -159,6 +159,25 @@ pub trait ConfigurableDatabase {
     fn get_first_stored_historical_state_version(&self) -> StateVersion;
 }
 
+/// A committed transaction with only what every node stores (raw transaction, on-ledger receipt,
+/// identifiers): unlike [`CommittedTransactionBundle`] it needs no local-execution index (N10a).
+#[derive(Debug, Clone)]
+pub struct LedgerTransactionBundle {
+    pub state_version: StateVersion,
+    pub raw: RawLedgerTransaction,
+    pub ledger_receipt: LedgerTransactionReceipt,
+    pub identifiers: CommittedTransactionIdentifiers,
+}
+
+/// Two column families that must hold a row per state version disagree: the database is damaged.
+/// Returned instead of a panic, so a reader of a public stream gets an error, not a dead node.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoreInconsistency {
+    pub expected_state_version: StateVersion,
+    pub column: &'static str,
+    pub found_state_version: Option<StateVersion>,
+}
+
 #[derive(Debug, Clone)]
 pub struct CommittedTransactionBundle {
     pub state_version: StateVersion,
@@ -282,6 +301,13 @@ pub mod transactions {
             &self,
             from_state_version: StateVersion,
         ) -> Box<dyn Iterator<Item = CommittedTransactionBundle> + '_>;
+
+        /// Committed transactions from `from_state_version`, with their on-ledger receipts, from
+        /// the column families every node has. Works with the local-execution index off.
+        fn get_ledger_transaction_bundle_iter(
+            &self,
+            from_state_version: StateVersion,
+        ) -> Box<dyn Iterator<Item = Result<LedgerTransactionBundle, StoreInconsistency>> + '_>;
     }
 
     pub trait QueryableTransactionStore {
