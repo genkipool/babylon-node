@@ -44,6 +44,21 @@ fn size(db: &DB, cf: &str) -> u64 {
         .unwrap_or(0)
 }
 
+fn rss_mb() -> u64 {
+    std::fs::read_to_string("/proc/self/status")
+        .ok()
+        .and_then(|s| {
+            s.lines()
+                .find(|l| l.starts_with("VmRSS:"))
+                .and_then(|l| l.split_whitespace().nth(1)?.parse().ok())
+        })
+        .map_or(0, |kb: u64| kb / 1024)
+}
+
+macro_rules! step {
+    ($($arg:tt)*) => { eprintln!("[{} MB] {}", rss_mb(), format!($($arg)*)) };
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let path = &args[1];
@@ -60,10 +75,17 @@ fn main() {
         o.set_block_based_table_factory(&block);
         o
     };
-    let opts = r1();
+    let mut opts = r1();
+    // The node keeps its WAL in `wal/` (R1); without this RocksDB would not replay it.
+    opts.set_wal_dir(std::path::Path::new(path).join("wal"));
+    opts.set_max_open_files(2_000);
     let names = DB::list_cf(&opts, path).expect("list column families");
-    let cfs = names.iter().map(|n| rocksdb::ColumnFamilyDescriptor::new(n, r1()));
+    let cfs = names
+        .iter()
+        .map(|n| rocksdb::ColumnFamilyDescriptor::new(n, r1()));
+    step!("opening");
     let db = DB::open_cf_descriptors(&opts, path, cfs).expect("open copy");
+    step!("opened");
     let before: Vec<(String, u64)> = names.iter().map(|n| (n.clone(), size(&db, n))).collect();
 
     // Epoch-change versions, from the epoch proofs (key: epoch, u64 big-endian).
@@ -77,6 +99,7 @@ fn main() {
             .fully_update_and_into_latest_version();
         changes.push((epoch, proof.ledger_header.state_version.number()));
     }
+    step!("read {} epoch proofs", changes.len());
     let (last_epoch, _) = *changes.last().expect("at least one epoch");
     let floor_epoch = last_epoch.saturating_sub(keep_epochs);
     let floor = changes
@@ -102,13 +125,16 @@ fn main() {
         db.delete_range_cf(&receipts, be(start), be(floor))
             .expect("delete receipts");
     }
+    step!("receipts range-deleted");
     for cf in VERSION_KEYED {
         let h = db.cf_handle(cf).expect(cf);
         db.delete_range_cf(&h, be(1), be(floor))
             .expect("delete range");
     }
     let mut deleted = 0u64;
+    step!("version-keyed range-deleted");
     for cf in HASH_KEYED {
+        step!("deleting old rows of {cf}");
         let h = db.cf_handle(cf).expect(cf);
         let mut batch = rocksdb::WriteBatch::default();
         for item in db.iterator_cf(&h, rocksdb::IteratorMode::Start) {
@@ -116,6 +142,10 @@ fn main() {
             if value.len() == 8 && u64::from_be_bytes(value.as_ref().try_into().unwrap()) < floor {
                 batch.delete_cf(&h, key);
                 deleted += 1;
+                // Bounded batches: mainnet has hundreds of millions of rows here.
+                if batch.len() >= 200_000 {
+                    db.write(std::mem::take(&mut batch)).expect("write deletes");
+                }
             }
         }
         db.write(batch).expect("write deletes");

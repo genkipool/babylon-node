@@ -207,6 +207,17 @@ impl StateManager {
             scenarios_execution_config,
         } = config;
         let db_path = PathBuf::from(database_backend_config.rocks_db_path);
+        // Startup timing (radixd F1): one line per phase, to see where boot time goes.
+        let boot = std::time::Instant::now();
+        let mut lap = std::time::Instant::now();
+        let mut phase = |name: &str| {
+            info!(
+                "startup phase '{name}' took {} ms (total {} ms)",
+                lap.elapsed().as_millis(),
+                boot.elapsed().as_millis()
+            );
+            lap = std::time::Instant::now();
+        };
         let raw_db = match StateManagerDatabase::new(db_path, database_config, &network_definition) {
             Ok(db) => db,
             Err(error) => {
@@ -221,6 +232,7 @@ impl StateManager {
             }
         };
 
+        phase("database open and catch-ups");
         let database = Arc::new(lock_factory.named("database").new_db_lock(raw_db));
 
         let moratorium_manager = Arc::new(UserTransactionMoratoriumManager::new(
@@ -232,6 +244,7 @@ impl StateManager {
             TransactionValidator::new(database.access_direct().deref(), &network_definition),
         ));
 
+        phase("transaction validator");
         let protocol_manager = Arc::new(ProtocolManager::new(
             protocol_config.protocol_update_triggers,
             &protocol_config.protocol_update_content_overrides,
@@ -245,11 +258,13 @@ impl StateManager {
             metrics_registry,
         ));
 
+        phase("protocol manager");
         let execution_configurator = Arc::new(ExecutionConfigurator::new(
             &network_definition,
             no_fees,
             logging_config.engine_trace,
         ));
+        phase("execution configurator");
 
         let mempool = lock_factory
             .named("mempool")
@@ -359,6 +374,7 @@ impl StateManager {
             });
 
         // ... and for deleting the stale state hash tree nodes (a.k.a. "JMT GC")...
+        phase("mempool, executors and metrics");
         let state_tree_gc = StateTreeGc::new(database.clone(), state_tree_gc_config);
         scheduler
             .named("state_tree_gc")

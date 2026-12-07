@@ -123,6 +123,24 @@ fn compute_initial_protocol_update_status<
     store: &S,
     protocol_update_trigger: &ProtocolUpdateTrigger,
 ) -> InitialProtocolUpdateStatus {
+    // Startup timing (radixd F1): how long each trigger takes to evaluate.
+    let started = std::time::Instant::now();
+    let status = compute_initial_protocol_update_status_untimed(store, protocol_update_trigger);
+    tracing::info!(
+        "startup: protocol update trigger '{}' evaluated in {} ms: {:?}",
+        protocol_update_trigger.next_protocol_version,
+        started.elapsed().as_millis(),
+        std::mem::discriminant(&status)
+    );
+    status
+}
+
+fn compute_initial_protocol_update_status_untimed<
+    S: QueryableProofStore + IterableProofStore + QueryableTransactionStore,
+>(
+    store: &S,
+    protocol_update_trigger: &ProtocolUpdateTrigger,
+) -> InitialProtocolUpdateStatus {
     match &protocol_update_trigger.enactment_condition {
         ProtocolUpdateEnactmentCondition::EnactAtStartOfEpochIfValidatorsReady {
             lower_bound_inclusive,
@@ -187,7 +205,15 @@ fn compute_initial_signalled_readiness_protocol_update_status<
     // (or the earliest epoch we have, i.e. genesis)
     let epoch_change_event_iter = epoch_change_iter(store, earliest_relevant_epoch);
 
+    let mut scanned = 0u64;
     for (state_version, epoch_change_event) in epoch_change_event_iter {
+        scanned += 1;
+        if scanned % 50_000 == 0 {
+            tracing::info!(
+                "startup: readiness scan at epoch {} ({scanned} epochs read)",
+                epoch_change_event.epoch.number()
+            );
+        }
         // Update the thresholds
         update_thresholds_state_at_epoch_change(
             protocol_update_trigger,
@@ -216,11 +242,19 @@ fn compute_initial_signalled_readiness_protocol_update_status<
 
         // It's a match! This protocol update enacts at exactly the state version
         // corresponding to the current epoch change.
+        tracing::info!(
+            "startup: readiness scan read {scanned} epochs from epoch {}",
+            earliest_relevant_epoch.number()
+        );
         return InitialProtocolUpdateStatus::ExpectedToHaveBeenEnactedAtStateVersion(state_version);
     }
 
     // The protocol update wasn't enacted yet, so just return the latest computed state
     // as the initial state.
+    tracing::info!(
+        "startup: readiness scan read {scanned} epochs from epoch {} (not enacted)",
+        earliest_relevant_epoch.number()
+    );
     InitialProtocolUpdateStatus::Pending(
         PendingProtocolUpdateState::ForSignalledReadinessSupportCondition { thresholds_state },
     )
