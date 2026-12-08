@@ -69,7 +69,12 @@ import com.radixdlt.crypto.RadixKeyStore;
 import com.radixdlt.crypto.exception.CryptoException;
 import java.io.File;
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.function.UnaryOperator;
 
 /** Helper methods for key handling. */
 public final class Keys {
@@ -124,8 +129,42 @@ public final class Keys {
     }
   }
 
-  private static char[] readPassword(String envVar) {
-    var envValue = System.getenv(envVar);
-    return envValue == null ? new char[] {} : envValue.toCharArray();
+  private static char[] readPassword(String envVar) throws IOException {
+    return readPassword(System::getenv, envVar);
+  }
+
+  /**
+   * The keystore password: from the file named by {@code <envVar>_FILE} when it is set (a systemd
+   * credential, so the password never sits in the process environment), else from {@code envVar}
+   * itself, else empty. A file must not be empty, and the two must not both be set.
+   */
+  static char[] readPassword(UnaryOperator<String> env, String envVar) throws IOException {
+    var fileVar = envVar + "_FILE";
+    var file = env.apply(fileVar);
+    var envValue = env.apply(envVar);
+    if (file == null || file.isEmpty()) {
+      return envValue == null ? new char[] {} : envValue.toCharArray();
+    }
+    if (envValue != null) {
+      throw new IllegalStateException(fileVar + " and " + envVar + " are both set: set only one");
+    }
+    var bytes = Files.readAllBytes(Path.of(file));
+    var chars = StandardCharsets.UTF_8.decode(ByteBuffer.wrap(bytes));
+    Arrays.fill(bytes, (byte) 0);
+    var length = chars.limit();
+    // One trailing newline, as an editor or echo leaves it, is not part of the password.
+    if (length > 0 && chars.get(length - 1) == '\n') {
+      length--;
+      if (length > 0 && chars.get(length - 1) == '\r') {
+        length--;
+      }
+    }
+    var password = new char[length];
+    chars.get(password, 0, length);
+    Arrays.fill(chars.array(), ' ');
+    if (length == 0) {
+      throw new IllegalStateException(fileVar + " names an empty file: " + file);
+    }
+    return password;
   }
 }
