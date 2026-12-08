@@ -71,7 +71,7 @@ use rocksdb::*;
 use std::sync::OnceLock;
 
 // ---------------------------------------------------------------------------------------------
-// RocksDB tuning (zstd, large blocks for archival CFs, shared block cache, capped WAL in its own
+// RocksDB tuning (zstd, large blocks for archival CFs, shared block cache, capped WAL in the stock
 // directory, bounded info-LOG rotation, optional periodic compaction, optional one-shot verified
 // recompression). Every knob is controlled by an environment variable; see the accompanying
 // documentation for defaults and the deployment runbook.
@@ -202,14 +202,17 @@ fn column_family_descriptors(names: &[&str]) -> Vec<ColumnFamilyDescriptor> {
         .collect()
 }
 
-/// Moves write-ahead logs left in the database directory (by a stock build, which keeps them there)
-/// into `wal_dir` before the database opens. RocksDB only replays logs found in `wal_dir`, so a
-/// log left behind would be skipped and its unflushed writes lost, leaving column families out of
-/// step. Runs while nothing has the database open. WAL files are `<number>.log`; RocksDB's info
-/// logs (`LOG`, `LOG.old.*`) are not touched.
-fn relocate_write_ahead_logs(db_dir: &std::path::Path, wal_dir: &std::path::Path) {
-    let Ok(entries) = std::fs::read_dir(db_dir) else {
-        return; // a new database: nothing to move
+/// Moves write-ahead logs that an earlier build of this fork kept in `<db>/wal` back into the
+/// database directory, where the stock build keeps and replays them, before the database opens.
+/// RocksDB only replays logs found in its WAL directory, so with the logs in different places a
+/// stock build opening a fork-built database (rollback, `update apply`, a restored snapshot) would
+/// skip them and silently lose the newest writes, leaving column families out of step. Keeping the
+/// stock layout makes the two builds interchangeable in both directions, also after a crash. Runs
+/// while nothing has the database open. WAL files are `<number>.log`; RocksDB's info logs (`LOG`,
+/// `LOG.old.*`) are not touched.
+fn relocate_write_ahead_logs(old_wal_dir: &std::path::Path, db_dir: &std::path::Path) {
+    let Ok(entries) = std::fs::read_dir(old_wal_dir) else {
+        return; // no old WAL directory: nothing to move
     };
     let logs: Vec<std::path::PathBuf> = entries
         .filter_map(|e| e.ok().map(|e| e.path()))
@@ -220,34 +223,30 @@ fn relocate_write_ahead_logs(db_dir: &std::path::Path, wal_dir: &std::path::Path
                     .is_some_and(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()))
         })
         .collect();
-    if logs.is_empty() {
-        return;
-    }
-    std::fs::create_dir_all(wal_dir).expect("cannot create the WAL directory");
     for log in logs {
-        let target = wal_dir.join(log.file_name().expect("a WAL file has a name"));
+        let target = db_dir.join(log.file_name().expect("a WAL file has a name"));
         if target.exists() {
             panic!(
-                "WAL {} exists both in the database directory and in {}: refusing to guess which to replay",
+                "WAL {} exists both in {} and in the database directory: refusing to guess which to replay",
                 log.display(),
-                wal_dir.display()
+                old_wal_dir.display()
             );
         }
-        std::fs::rename(&log, &target).expect("cannot move a WAL file into the WAL directory");
+        std::fs::rename(&log, &target).expect("cannot move a WAL file into the database directory");
         info!(
             "moved write-ahead log {} into {}",
             log.display(),
-            wal_dir.display()
+            db_dir.display()
         );
     }
+    // Only an empty directory is removed; anything else in it is left for the operator.
+    let _ = std::fs::remove_dir(old_wal_dir);
 }
 
-fn tuned_db_options(wal_dir: &std::path::Path) -> Options {
+fn tuned_db_options() -> Options {
     let mut db_opts = Options::default();
     db_opts.create_if_missing(true);
     db_opts.create_missing_column_families(true);
-
-    db_opts.set_wal_dir(wal_dir);
 
     let max_wal_bytes = env_mb_as_bytes("RADIXDLT_ROCKSDB_MAX_TOTAL_WAL_SIZE_MB", 1024);
     db_opts.set_max_total_wal_size(max_wal_bytes);
@@ -504,9 +503,8 @@ impl ActualStateManagerDatabase {
         config: DatabaseConfig,
         network: &NetworkDefinition,
     ) -> Result<Self, DatabaseConfigValidationError> {
-        let wal_dir = root_path.join("wal");
-        relocate_write_ahead_logs(root_path.as_path(), &wal_dir);
-        let db_opts = tuned_db_options(&wal_dir);
+        relocate_write_ahead_logs(&root_path.join("wal"), root_path.as_path());
+        let db_opts = tuned_db_options();
         let column_families = column_family_descriptors(&ALL_STATE_MANAGER_COLUMN_FAMILIES);
 
         let db = DB::open_cf_descriptors(&db_opts, root_path.as_path(), column_families).unwrap();
@@ -2380,34 +2378,41 @@ impl<R: ReadableRocks> LeafSubstateValueStore for StateManagerDatabase<R> {
 
 #[cfg(test)]
 mod wal_relocation_tests {
-    use super::relocate_write_ahead_logs;
+    use super::{relocate_write_ahead_logs, tuned_db_options};
+    use rocksdb::{Options, DB};
 
     #[test]
-    fn moves_only_numbered_logs_and_keeps_their_bytes() {
+    fn moves_only_numbered_logs_back_and_keeps_their_bytes() {
         let dir = tempfile::tempdir().unwrap();
         let db = dir.path();
-        std::fs::write(db.join("000123.log"), b"wal-bytes").unwrap();
-        std::fs::write(db.join("LOG"), b"info").unwrap();
-        std::fs::write(db.join("LOG.old.1"), b"info").unwrap();
-        std::fs::write(db.join("000124.sst"), b"sst").unwrap();
         let wal = db.join("wal");
-        relocate_write_ahead_logs(db, &wal);
-        assert_eq!(std::fs::read(wal.join("000123.log")).unwrap(), b"wal-bytes");
-        assert!(!db.join("000123.log").exists());
-        assert!(
-            db.join("LOG").exists()
-                && db.join("LOG.old.1").exists()
-                && db.join("000124.sst").exists()
-        );
+        std::fs::create_dir_all(&wal).unwrap();
+        std::fs::write(wal.join("000123.log"), b"wal-bytes").unwrap();
+        std::fs::write(db.join("LOG"), b"info").unwrap();
+        std::fs::write(db.join("000124.sst"), b"sst").unwrap();
+        relocate_write_ahead_logs(&wal, db);
+        assert_eq!(std::fs::read(db.join("000123.log")).unwrap(), b"wal-bytes");
+        assert!(!wal.exists(), "the emptied old WAL directory is removed");
+        assert!(db.join("LOG").exists() && db.join("000124.sst").exists());
         // Idempotent: a second open finds nothing left to move.
-        relocate_write_ahead_logs(db, &wal);
-        assert!(wal.join("000123.log").exists());
+        relocate_write_ahead_logs(&wal, db);
+        assert!(db.join("000123.log").exists());
     }
 
     #[test]
-    fn a_new_database_needs_nothing() {
+    fn other_files_keep_the_old_directory() {
         let dir = tempfile::tempdir().unwrap();
-        relocate_write_ahead_logs(&dir.path().join("missing"), &dir.path().join("wal"));
+        let wal = dir.path().join("wal");
+        std::fs::create_dir_all(&wal).unwrap();
+        std::fs::write(wal.join("notes.txt"), b"x").unwrap();
+        relocate_write_ahead_logs(&wal, dir.path());
+        assert!(wal.join("notes.txt").exists());
+    }
+
+    #[test]
+    fn a_database_without_the_old_directory_needs_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        relocate_write_ahead_logs(&dir.path().join("wal"), dir.path());
         assert!(!dir.path().join("wal").exists());
     }
 
@@ -2419,6 +2424,44 @@ mod wal_relocation_tests {
         std::fs::create_dir_all(&wal).unwrap();
         std::fs::write(dir.path().join("000001.log"), b"a").unwrap();
         std::fs::write(wal.join("000001.log"), b"b").unwrap();
-        relocate_write_ahead_logs(dir.path(), &wal);
+        relocate_write_ahead_logs(&wal, dir.path());
+    }
+
+    fn stock_reads(path: &std::path::Path) -> Option<Vec<u8>> {
+        let db = DB::open_default(path).unwrap();
+        db.get(b"version").unwrap()
+    }
+
+    /// The bug this layout fixes: a write that is only in the WAL (clean close, no flush) must
+    /// survive a stock build opening the database after this fork.
+    #[test]
+    fn a_stock_build_reads_unflushed_writes_made_by_this_fork() {
+        let dir = tempfile::tempdir().unwrap();
+        {
+            let db = DB::open(&tuned_db_options(), dir.path()).unwrap();
+            db.put(b"version", b"42").unwrap();
+        }
+        assert_eq!(stock_reads(dir.path()).as_deref(), Some(&b"42"[..]));
+    }
+
+    /// A database left by the earlier fork layout (WAL in `<db>/wal`) is readable by a stock build
+    /// once this fork has opened it.
+    #[test]
+    fn the_old_fork_layout_is_moved_back_before_open() {
+        let dir = tempfile::tempdir().unwrap();
+        let wal = dir.path().join("wal");
+        {
+            let mut old = Options::default();
+            old.create_if_missing(true);
+            old.set_wal_dir(&wal);
+            let db = DB::open(&old, dir.path()).unwrap();
+            db.put(b"version", b"42").unwrap();
+        }
+        relocate_write_ahead_logs(&wal, dir.path());
+        {
+            let db = DB::open(&tuned_db_options(), dir.path()).unwrap();
+            assert_eq!(db.get(b"version").unwrap().as_deref(), Some(&b"42"[..]));
+        }
+        assert_eq!(stock_reads(dir.path()).as_deref(), Some(&b"42"[..]));
     }
 }
