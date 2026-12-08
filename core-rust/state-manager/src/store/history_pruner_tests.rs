@@ -100,10 +100,20 @@ fn a_batch_prunes_its_range_atomically_keeps_what_it_must_and_resumes_idempotent
         database.get_syncable_txns_and_proof(gone, 100, 10_000_000),
         Err(GetSyncableTxnsAndProofError::NothingToServeAtTheGivenStateVersion)
     ));
-    assert!(!matches!(
-        database.get_syncable_txns_and_proof(to, 100, 10_000_000),
+    // The version just below the floor is the first one refused...
+    assert!(matches!(
+        database.get_syncable_txns_and_proof(StateVersion::of(to.number() - 1), 100, 10_000_000),
         Err(GetSyncableTxnsAndProofError::NothingToServeAtTheGivenStateVersion)
     ));
+    // ...and the floor itself is served, starting with its own transaction.
+    let served = database
+        .get_syncable_txns_and_proof(to, 100, 10_000_000)
+        .expect("the floor is served");
+    assert!(!served.txns.is_empty());
+    assert_eq!(
+        Some(&served.txns[0]),
+        database.get_committed_transaction(to).as_ref()
+    );
     // Nor is anything served past the top of the ledger.
     let past_top = StateVersion::of(database.max_state_version().number() + 1);
     assert!(matches!(
