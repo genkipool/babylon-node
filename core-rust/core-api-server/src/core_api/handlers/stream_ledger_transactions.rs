@@ -51,59 +51,93 @@ pub(crate) async fn handle_stream_ledger_transactions(
     assert_matching_network(&request.network, &state.network)?;
     let from_state_version = extract_state_version(request.from_state_version)
         .map_err(|err| err.into_response_error("from_state_version"))?;
-    if request.limit == 0 || request.limit > MAX_LIMIT {
-        return Err(client_error(format!("limit must be in 1..={MAX_LIMIT}")));
-    }
+    check_limit(request.limit)?;
 
     let database = state.state_manager.database.snapshot();
     reject_pruned(database.deref(), from_state_version)?;
     let max_state_version = database.max_state_version();
-    let mut transactions = Vec::new();
-    let mut total_bytes = 0usize;
-    let mut last = None;
-    for item in database
+    let items = database
         .get_ledger_transaction_bundle_iter(from_state_version)
-        .take(request.limit as usize)
-    {
-        let bundle = item.map_err(|inconsistency| {
-            tracing::error!(?inconsistency, "ledger store inconsistency while streaming");
-            server_error("The ledger store is inconsistent at the requested range")
-        })?;
-        let receipt = scrypto_encode(&VersionedLedgerTransactionReceipt::from(
-            bundle.ledger_receipt,
-        ))
-        .map_err(|_| server_error("Could not encode a ledger receipt"))?;
-        let identifiers = scrypto_encode(&VersionedCommittedTransactionIdentifiers::from(
-            bundle.identifiers,
-        ))
-        .map_err(|_| server_error("Could not encode transaction identifiers"))?;
-        let entry = LedgerTransactionItem {
-            state_version: to_api_state_version(bundle.state_version)?,
-            raw_ledger_transaction_hex: to_hex(bundle.raw.as_slice()),
-            ledger_receipt_sbor_hex: to_hex(receipt),
-            identifiers_sbor_hex: to_hex(identifiers),
-        };
-        total_bytes += entry.raw_ledger_transaction_hex.len()
-            + entry.ledger_receipt_sbor_hex.len()
-            + entry.identifiers_sbor_hex.len();
-        last = Some(bundle.state_version);
-        transactions.push(entry);
-        if total_bytes > CAP_BATCH_RESPONSE_WHEN_ABOVE_BYTES {
-            break;
-        }
-    }
-
-    let next_state_version = match last {
-        Some(v) if v < max_state_version => Some(to_api_state_version(
-            v.next()
-                .map_err(|_| server_error("State version overflow"))?,
-        )?),
-        _ => None,
-    };
+        .map(encode_bundle);
+    let (transactions, next) = paginate(
+        items,
+        request.limit as usize,
+        CAP_BATCH_RESPONSE_WHEN_ABOVE_BYTES,
+        max_state_version,
+    )?;
     Ok(Json(StreamLedgerTransactionsResponse {
         from_state_version: to_api_state_version(from_state_version)?,
         max_ledger_state_version: to_api_state_version(max_state_version)?,
-        next_state_version,
+        next_state_version: next.map(to_api_state_version).transpose()?,
         transactions,
     }))
 }
+
+fn check_limit(limit: u32) -> Result<(), ResponseError<()>> {
+    if limit == 0 || limit > MAX_LIMIT {
+        return Err(client_error(format!("limit must be in 1..={MAX_LIMIT}")));
+    }
+    Ok(())
+}
+
+/// One stored transaction as the page carries it: canonical SBOR in hex.
+fn encode_bundle(
+    item: Result<LedgerTransactionBundle, StoreInconsistency>,
+) -> Result<(StateVersion, LedgerTransactionItem), ResponseError<()>> {
+    let bundle = item.map_err(|inconsistency| {
+        tracing::error!(?inconsistency, "ledger store inconsistency while streaming");
+        server_error("The ledger store is inconsistent at the requested range")
+    })?;
+    let receipt = scrypto_encode(&VersionedLedgerTransactionReceipt::from(
+        bundle.ledger_receipt,
+    ))
+    .map_err(|_| server_error("Could not encode a ledger receipt"))?;
+    let identifiers = scrypto_encode(&VersionedCommittedTransactionIdentifiers::from(
+        bundle.identifiers,
+    ))
+    .map_err(|_| server_error("Could not encode transaction identifiers"))?;
+    let entry = LedgerTransactionItem {
+        state_version: to_api_state_version(bundle.state_version)?,
+        raw_ledger_transaction_hex: to_hex(bundle.raw.as_slice()),
+        ledger_receipt_sbor_hex: to_hex(receipt),
+        identifiers_sbor_hex: to_hex(identifiers),
+    };
+    Ok((bundle.state_version, entry))
+}
+
+/// Takes at most `limit` items, and stops after the one that brings the page past `byte_cap`.
+/// Returns them and where the next page starts: `None` once the page reaches `max`, the top of
+/// the ledger. Items are only encoded as they are taken.
+fn paginate(
+    items: impl Iterator<Item = Result<(StateVersion, LedgerTransactionItem), ResponseError<()>>>,
+    limit: usize,
+    byte_cap: usize,
+    max: StateVersion,
+) -> Result<(Vec<LedgerTransactionItem>, Option<StateVersion>), ResponseError<()>> {
+    let mut transactions = Vec::new();
+    let mut total_bytes = 0usize;
+    let mut last = None;
+    for item in items.take(limit) {
+        let (version, entry) = item?;
+        total_bytes += entry.raw_ledger_transaction_hex.len()
+            + entry.ledger_receipt_sbor_hex.len()
+            + entry.identifiers_sbor_hex.len();
+        last = Some(version);
+        transactions.push(entry);
+        if total_bytes > byte_cap {
+            break;
+        }
+    }
+    let next = match last {
+        Some(v) if v < max => Some(
+            v.next()
+                .map_err(|_| server_error("State version overflow"))?,
+        ),
+        _ => None,
+    };
+    Ok((transactions, next))
+}
+
+#[cfg(test)]
+#[path = "stream_ledger_transactions_tests.rs"]
+mod tests;

@@ -896,6 +896,51 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/StreamProofsErrorResponse"
+  "/stream/ledger-transactions":
+    post:
+      summary: Stream Ledger Transactions
+      description: |
+        Returns committed transactions with their on-ledger receipts, from the column families every
+        node keeps, so it works with the local transaction execution index off. Everything is
+        canonical SBOR in hex, exactly what consensus hashes: a reader can recompute each receipt's
+        hash and check it against the receipt accumulator root of the signed ledger proofs
+        (`/stream/proofs`), without trusting the node for the content.
+
+        A page holds at most `limit` transactions and ends early once it passes a byte cap.
+        History below a pruned node's first stored version answers 410 Gone, naming that version.
+      tags:
+        - Stream
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StreamLedgerTransactionsRequest"
+      responses:
+        '200':
+          description: One page of ledger transactions
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StreamLedgerTransactionsResponse"
+        '400':
+          description: Client error (another network, or a limit outside 1..=1000)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BasicErrorResponse"
+        '410':
+          description: The requested history is pruned on this node
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BasicErrorResponse"
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BasicErrorResponse"
   "/stream/transactions":
     post:
       summary: Get Committed Transactions
@@ -8321,6 +8366,60 @@ components:
 ###########################
 # REQUEST: /stream/proofs #
 ###########################
+    StreamLedgerTransactionsRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - network
+        - from_state_version
+        - limit
+      properties:
+        network:
+          $ref: "#/components/schemas/NetworkIdentifier"
+        from_state_version:
+          $ref: "#/components/schemas/StateVersion"
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 1000
+          description: At most this many transactions; a page also ends past a byte cap.
+    StreamLedgerTransactionsResponse:
+      type: object
+      required:
+        - from_state_version
+        - max_ledger_state_version
+        - transactions
+      properties:
+        from_state_version:
+          $ref: "#/components/schemas/StateVersion"
+        max_ledger_state_version:
+          $ref: "#/components/schemas/StateVersion"
+        next_state_version:
+          $ref: "#/components/schemas/StateVersion"
+          description: Where the next page starts; absent when this page reached the top of the ledger.
+        transactions:
+          type: array
+          items:
+            $ref: "#/components/schemas/LedgerTransactionStreamItem"
+    LedgerTransactionStreamItem:
+      type: object
+      required:
+        - state_version
+        - raw_ledger_transaction_hex
+        - ledger_receipt_sbor_hex
+        - identifiers_sbor_hex
+      properties:
+        state_version:
+          $ref: "#/components/schemas/StateVersion"
+        raw_ledger_transaction_hex:
+          type: string
+          description: The `RawLedgerTransaction` bytes, hex-encoded.
+        ledger_receipt_sbor_hex:
+          type: string
+          description: SBOR of `VersionedLedgerTransactionReceipt` (outcome, state changes, application events), hex-encoded.
+        identifiers_sbor_hex:
+          type: string
+          description: SBOR of `VersionedCommittedTransactionIdentifiers` (hashes, resultant ledger hashes, proposer timestamp), hex-encoded.
     StreamProofsRequest:
       description: |
         A request to retrieve a sublist of proofs.
