@@ -101,3 +101,17 @@ fn history_below_the_prune_floor_is_gone_and_says_where_it_starts() {
     assert!(reject_pruned::<(), _>(&store, StateVersion::of(100)).is_ok());
     assert!(reject_pruned::<(), _>(&Pruned(None), StateVersion::of(1)).is_ok());
 }
+
+#[test]
+fn the_top_of_the_ledger_has_no_next_state_version_key() {
+    let page = |next| StreamLedgerTransactionsResponse {
+        from_state_version: 5,
+        max_ledger_state_version: 9,
+        next_state_version: next,
+        transactions: Vec::new(),
+    };
+    let at_top = serde_json::to_value(page(None)).unwrap();
+    assert!(at_top.get("next_state_version").is_none(), "{at_top}");
+    let below = serde_json::to_value(page(Some(7))).unwrap();
+    assert_eq!(below["next_state_version"], 7);
+}
