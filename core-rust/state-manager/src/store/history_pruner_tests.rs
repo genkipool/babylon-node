@@ -104,6 +104,12 @@ fn a_batch_prunes_its_range_atomically_keeps_what_it_must_and_resumes_idempotent
         database.get_syncable_txns_and_proof(to, 100, 10_000_000),
         Err(GetSyncableTxnsAndProofError::NothingToServeAtTheGivenStateVersion)
     ));
+    // Nor is anything served past the top of the ledger.
+    let past_top = StateVersion::of(database.max_state_version().number() + 1);
+    assert!(matches!(
+        database.get_syncable_txns_and_proof(past_top, 100, 10_000_000),
+        Err(GetSyncableTxnsAndProofError::NothingToServeAtTheGivenStateVersion)
+    ));
     drop(database);
 
     // The node keeps committing on a pruned database.
