@@ -8405,21 +8405,21 @@ components:
       type: object
       required:
         - state_version
-        - raw_ledger_transaction_hex
-        - ledger_receipt_sbor_hex
-        - identifiers_sbor_hex
+        - raw_ledger_transaction_base64
+        - ledger_receipt_sbor_base64
+        - identifiers_sbor_base64
       properties:
         state_version:
           $ref: "#/components/schemas/StateVersion"
-        raw_ledger_transaction_hex:
+        raw_ledger_transaction_base64:
           type: string
-          description: The `RawLedgerTransaction` bytes, hex-encoded.
-        ledger_receipt_sbor_hex:
+          description: The `RawLedgerTransaction` bytes, base64-encoded (standard alphabet, padded).
+        ledger_receipt_sbor_base64:
           type: string
-          description: SBOR of `VersionedLedgerTransactionReceipt` (outcome, state changes, application events), hex-encoded.
-        identifiers_sbor_hex:
+          description: SBOR of `VersionedLedgerTransactionReceipt` (outcome, state changes, application events), base64-encoded (standard alphabet, padded).
+        identifiers_sbor_base64:
           type: string
-          description: SBOR of `VersionedCommittedTransactionIdentifiers` (hashes, resultant ledger hashes, proposer timestamp), hex-encoded.
+          description: SBOR of `VersionedCommittedTransactionIdentifiers` (hashes, resultant ledger hashes, proposer timestamp), base64-encoded (standard alphabet, padded).
     StreamProofsRequest:
       description: |
         A request to retrieve a sublist of proofs.

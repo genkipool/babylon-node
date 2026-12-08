@@ -13,9 +13,9 @@ fn item(
         StateVersion::of(version),
         LedgerTransactionItem {
             state_version: version as i64,
-            raw_ledger_transaction_hex: "a".repeat(bytes),
-            ledger_receipt_sbor_hex: String::new(),
-            identifiers_sbor_hex: String::new(),
+            raw_ledger_transaction_base64: "a".repeat(bytes),
+            ledger_receipt_sbor_base64: String::new(),
+            identifiers_sbor_base64: String::new(),
         },
     ))
 }
@@ -114,4 +114,19 @@ fn the_top_of_the_ledger_has_no_next_state_version_key() {
     assert!(at_top.get("next_state_version").is_none(), "{at_top}");
     let below = serde_json::to_value(page(Some(7))).unwrap();
     assert_eq!(below["next_state_version"], 7);
+}
+
+#[test]
+fn bytes_travel_as_padded_standard_base64_and_come_back_whole() {
+    use base64::Engine as _;
+    let every_byte: Vec<u8> = (0..=255).collect();
+    for len in [0, 1, 2, 3, 255, 256] {
+        let text = to_base64(&every_byte[..len]);
+        assert_eq!(text.len(), len.div_ceil(3) * 4);
+        let back = base64::engine::general_purpose::STANDARD
+            .decode(&text)
+            .unwrap();
+        assert_eq!(back, &every_byte[..len]);
+    }
+    assert_eq!(to_base64([0xfb, 0xff]), "+/8=");
 }

@@ -2,7 +2,7 @@
 //! families every node has. Unlike `/stream/transactions` it needs no local-execution index, so a
 //! node never has to resync to feed an indexer.
 //!
-//! Everything is returned as canonical SBOR (hex), exactly what consensus hashes: the reader can
+//! Everything is returned as canonical SBOR (standard base64, padded), exactly what consensus hashes: the reader can
 //! recompute each `ConsensusReceipt` hash and check it against the receipt accumulator root that
 //! the signed ledger proofs carry (`/stream/proofs`). The node is not trusted for the content.
 
@@ -26,12 +26,12 @@ pub(crate) struct StreamLedgerTransactionsRequest {
 pub(crate) struct LedgerTransactionItem {
     state_version: i64,
     /// `RawLedgerTransaction` bytes.
-    raw_ledger_transaction_hex: String,
+    raw_ledger_transaction_base64: String,
     /// SBOR of `VersionedLedgerTransactionReceipt`: outcome, state changes, application events.
-    ledger_receipt_sbor_hex: String,
+    ledger_receipt_sbor_base64: String,
     /// SBOR of `VersionedCommittedTransactionIdentifiers`: hashes, resultant ledger hashes and
     /// proposer timestamp.
-    identifiers_sbor_hex: String,
+    identifiers_sbor_base64: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -81,7 +81,13 @@ fn check_limit(limit: u32) -> Result<(), ResponseError<()>> {
     Ok(())
 }
 
-/// One stored transaction as the page carries it: canonical SBOR in hex.
+/// Base64 (standard alphabet, padded): two thirds of the size of hex on a real mainnet page.
+fn to_base64(bytes: impl AsRef<[u8]>) -> String {
+    use base64::Engine as _;
+    base64::engine::general_purpose::STANDARD.encode(bytes)
+}
+
+/// One stored transaction as the page carries it: canonical SBOR in standard base64.
 fn encode_bundle(
     item: Result<LedgerTransactionBundle, StoreInconsistency>,
 ) -> Result<(StateVersion, LedgerTransactionItem), ResponseError<()>> {
@@ -99,9 +105,9 @@ fn encode_bundle(
     .map_err(|_| server_error("Could not encode transaction identifiers"))?;
     let entry = LedgerTransactionItem {
         state_version: to_api_state_version(bundle.state_version)?,
-        raw_ledger_transaction_hex: to_hex(bundle.raw.as_slice()),
-        ledger_receipt_sbor_hex: to_hex(receipt),
-        identifiers_sbor_hex: to_hex(identifiers),
+        raw_ledger_transaction_base64: to_base64(bundle.raw.as_slice()),
+        ledger_receipt_sbor_base64: to_base64(receipt),
+        identifiers_sbor_base64: to_base64(identifiers),
     };
     Ok((bundle.state_version, entry))
 }
@@ -120,9 +126,9 @@ fn paginate(
     let mut last = None;
     for item in items.take(limit) {
         let (version, entry) = item?;
-        total_bytes += entry.raw_ledger_transaction_hex.len()
-            + entry.ledger_receipt_sbor_hex.len()
-            + entry.identifiers_sbor_hex.len();
+        total_bytes += entry.raw_ledger_transaction_base64.len()
+            + entry.ledger_receipt_sbor_base64.len()
+            + entry.identifiers_sbor_base64.len();
         last = Some(version);
         transactions.push(entry);
         if total_bytes > byte_cap {
