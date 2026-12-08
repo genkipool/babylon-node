@@ -94,6 +94,16 @@ fn a_batch_prunes_its_range_atomically_keeps_what_it_must_and_resumes_idempotent
     assert!(database
         .get_committed_ledger_transaction_receipt(kept)
         .is_some());
+
+    // A peer asking to sync from below the floor is told at once that there is nothing to serve.
+    assert!(matches!(
+        database.get_syncable_txns_and_proof(gone, 100, 10_000_000),
+        Err(GetSyncableTxnsAndProofError::NothingToServeAtTheGivenStateVersion)
+    ));
+    assert!(!matches!(
+        database.get_syncable_txns_and_proof(to, 100, 10_000_000),
+        Err(GetSyncableTxnsAndProofError::NothingToServeAtTheGivenStateVersion)
+    ));
     drop(database);
 
     // The node keeps committing on a pruned database.

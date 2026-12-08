@@ -119,8 +119,19 @@ fn main() {
         o
     };
     let mut opts = r1();
-    // The node keeps its WAL in `wal/` (R1); without this RocksDB would not replay it.
-    opts.set_wal_dir(std::path::Path::new(path).join("wal"));
+    // The WAL lives where the stock build keeps it. A copy made by an earlier fork build may
+    // still have its logs in `wal/`: move them back first, or RocksDB would not replay them.
+    let old_wal = std::path::Path::new(path).join("wal");
+    if let Ok(entries) = std::fs::read_dir(&old_wal) {
+        for log in entries.filter_map(Result::ok).map(|e| e.path()) {
+            if log.extension().is_some_and(|x| x == "log") {
+                let target = std::path::Path::new(path).join(log.file_name().expect("a name"));
+                assert!(!target.exists(), "{} is in both places", target.display());
+                std::fs::rename(&log, &target).expect("move a WAL file back");
+            }
+        }
+        let _ = std::fs::remove_dir(&old_wal);
+    }
     opts.set_max_open_files(2_000);
     let names = DB::list_cf(&opts, path).expect("list column families");
     let cfs = names

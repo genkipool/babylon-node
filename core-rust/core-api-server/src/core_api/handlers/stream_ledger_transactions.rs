@@ -39,6 +39,7 @@ pub(crate) struct StreamLedgerTransactionsResponse {
     from_state_version: i64,
     max_ledger_state_version: i64,
     /// Where the next page starts; absent when this page reached the top of the ledger.
+    #[serde(skip_serializing_if = "Option::is_none")]
     next_state_version: Option<i64>,
     transactions: Vec<LedgerTransactionItem>,
 }

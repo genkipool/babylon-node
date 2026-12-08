@@ -1598,6 +1598,14 @@ impl<R: ReadableRocks> QueryableProofStore for StateManagerDatabase<R> {
         max_number_of_txns_if_more_than_one_proof: u32,
         max_payload_size_in_bytes: u32,
     ) -> Result<TxnsAndProof, GetSyncableTxnsAndProofError> {
+        // Below a pruned node's first stored transaction there is nothing to serve; answering at
+        // once spares reading a whole payload's worth of proofs that can never match.
+        if self
+            .get_first_stored_transaction_version()
+            .is_some_and(|first| start_state_version_inclusive < first)
+        {
+            return Err(GetSyncableTxnsAndProofError::NothingToServeAtTheGivenStateVersion);
+        }
         let mut payload_size_so_far = 0;
         let mut latest_usable_proof: Option<LedgerProof> = None;
         let mut txns = Vec::new();
