@@ -44,6 +44,13 @@ fn field<'a>(item: &'a serde_json::Value, name: &str) -> &'a str {
         .unwrap_or_else(|| panic!("missing {name}"))
 }
 
+fn unbase64(text: &str) -> Vec<u8> {
+    use base64::Engine as _;
+    base64::engine::general_purpose::STANDARD
+        .decode(text)
+        .expect("base64")
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let mut items = Vec::new();
@@ -58,7 +65,7 @@ fn main() {
         );
     }
     let decode_ids = |item: &serde_json::Value| -> CommittedTransactionIdentifiers {
-        let bytes = hex::decode(field(item, "identifiers_sbor_hex")).expect("hex");
+        let bytes = unbase64(field(item, "identifiers_sbor_base64"));
         scrypto_decode::<VersionedCommittedTransactionIdentifiers>(&bytes)
             .expect("identifiers sbor")
             .fully_update_and_into_latest_version()
@@ -86,7 +93,7 @@ fn main() {
         let ids = decode_ids(item);
 
         let raw = RawLedgerTransaction::from_vec(
-            hex::decode(field(item, "raw_ledger_transaction_hex")).expect("hex"),
+            unbase64(field(item, "raw_ledger_transaction_base64")),
         );
         // Preparation settings bound sizes only; the hash does not depend on them.
         let prepared = PreparedLedgerTransaction::prepare(&raw, &PreparationSettings::latest())
@@ -97,7 +104,7 @@ fn main() {
             "ledger transaction hash at {version}"
         );
 
-        let receipt_bytes = hex::decode(field(item, "ledger_receipt_sbor_hex")).expect("hex");
+        let receipt_bytes = unbase64(field(item, "ledger_receipt_sbor_base64"));
         let receipt = scrypto_decode::<VersionedLedgerTransactionReceipt>(&receipt_bytes)
             .expect("receipt sbor")
             .fully_update_and_into_latest_version();
