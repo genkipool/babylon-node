@@ -972,3 +972,51 @@ fn clamp<T: Copy + PartialOrd>(min: T, arg: T, max: T) -> T {
         arg
     }
 }
+
+/// What this native library was built from, so an operator can tell which build a node runs even
+/// when only the library changed and the Java version string did not. Set `RADIXD_LIB_VERSION`
+/// when building (e.g. `radixd-f2 940085ea49`); unset, the crate version marked "unlabelled".
+pub const NATIVE_LIBRARY_VERSION: &str = match option_env!("RADIXD_LIB_VERSION") {
+    Some(version) => version,
+    None => concat!("state-manager-", env!("CARGO_PKG_VERSION"), "-unlabelled"),
+};
+
+/// Registers `rn_native_library_info{version="..."} 1`, an info metric naming this library build.
+pub fn register_native_library_info(registry: &Registry) -> IntGaugeVec {
+    let info = IntGaugeVec::new(
+        opts(
+            "native_library_info",
+            "The build of the node's native (Rust) library, in the version label; always 1.",
+        ),
+        &["version"],
+    )
+    .registered_at(registry);
+    info.with_label_values(&[NATIVE_LIBRARY_VERSION]).set(1);
+    info
+}
+
+#[cfg(test)]
+mod native_library_info_tests {
+    use super::*;
+
+    #[test]
+    fn native_library_info_names_this_build() {
+        let registry = Registry::new();
+        register_native_library_info(&registry);
+        let families = registry.gather();
+        let family = families
+            .iter()
+            .find(|f| f.get_name() == "rn_native_library_info")
+            .expect("metric registered");
+        let metric = &family.get_metric()[0];
+        assert_eq!(metric.get_label()[0].get_name(), "version");
+        assert_eq!(metric.get_label()[0].get_value(), NATIVE_LIBRARY_VERSION);
+        assert_eq!(metric.get_gauge().get_value(), 1.0);
+        assert!(!NATIVE_LIBRARY_VERSION.is_empty());
+        if let Some(expected) = option_env!("RADIXD_LIB_VERSION") {
+            assert_eq!(NATIVE_LIBRARY_VERSION, expected);
+        } else {
+            assert!(NATIVE_LIBRARY_VERSION.ends_with("-unlabelled"));
+        }
+    }
+}

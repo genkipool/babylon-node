@@ -92,9 +92,8 @@ fn main() {
         assert_eq!(last.next().ok(), Some(version), "gap before {version}");
         let ids = decode_ids(item);
 
-        let raw = RawLedgerTransaction::from_vec(
-            unbase64(field(item, "raw_ledger_transaction_base64")),
-        );
+        let raw =
+            RawLedgerTransaction::from_vec(unbase64(field(item, "raw_ledger_transaction_base64")));
         // Preparation settings bound sizes only; the hash does not depend on them.
         let prepared = PreparedLedgerTransaction::prepare(&raw, &PreparationSettings::latest())
             .expect("prepare raw");

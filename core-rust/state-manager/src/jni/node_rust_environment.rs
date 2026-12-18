@@ -133,6 +133,8 @@ impl JNINodeRustEnvironment {
 
         let fatal_panic_handler = FatalPanicHandler::new(env, j_node_rust_env).unwrap();
         let metric_registry = Arc::new(Registry::new());
+        crate::metrics::register_native_library_info(metric_registry.deref());
+        info!("Native library: {}", crate::metrics::NATIVE_LIBRARY_VERSION);
         let lock_factory = LockFactory::new("rn")
             .stopping_on_panic(move || fatal_panic_handler.handle_fatal_panic())
             .measured(metric_registry.deref());
