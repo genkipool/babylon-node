@@ -76,10 +76,11 @@ start the official node: it does not know the file and could not open the key. W
 The database holds two entries the official node does not know, both in its `extensions_data`
 table: the remembered protocol updates and the point the pruner has reached.
 
-One case needs care: a database written by an early version of this fork may still keep its
-write-ahead logs in `wal/`. Start the current fork on it once **before** going back. The official
-node would not see those logs, and the latest writes would be lost: on a mainnet copy started without
-this step, it stopped with an error 3 seconds after starting.
+An early version of this fork kept the write-ahead logs in `wal/`, where the official node does not
+see them. There is nothing to do if radixd runs the node: before each start it puts them back where
+every build reads them, and it does not start the node if it cannot. Without radixd, start the current
+fork once on such a database before going back; otherwise the latest writes are lost, and on a mainnet
+copy the official node stopped with an error 3 seconds after starting.
 
 ## Settings
 

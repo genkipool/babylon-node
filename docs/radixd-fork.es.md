@@ -78,10 +78,11 @@ arrancar el nodo oficial: no conoce el fichero y no podría abrir la clave. Con 
 La base de datos guarda dos datos que el nodo oficial no conoce, los dos en su tabla
 `extensions_data`: las actualizaciones de protocolo recordadas y el punto al que ha llegado la poda.
 
-Hay un caso que pide cuidado: una base de datos escrita por una versión antigua de este fork puede
-tener aún los WAL en `wal/`. Arráncala una vez con el fork actual **antes** de volver. El nodo oficial
-no los vería y se perderían las últimas escrituras: en una copia de mainnet arrancada sin este paso,
-se paró con un error a los 3 segundos.
+Una versión antigua de este fork guardaba los WAL en `wal/`, donde el nodo oficial no los ve. Si el
+nodo lo ejecuta radixd, no hay que hacer nada: antes de cada arranque los devuelve a donde todas las
+versiones los leen, y si no puede, no arranca el nodo. Sin radixd, arranca una vez el fork actual sobre
+una base así antes de volver; si no, se pierden las últimas escrituras, y en una copia de mainnet el
+nodo oficial se paró con un error a los 3 segundos de arrancar.
 
 ## Ajustes
 
