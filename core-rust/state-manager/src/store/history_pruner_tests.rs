@@ -127,6 +127,15 @@ fn a_batch_prunes_its_range_atomically_keeps_what_it_must_and_resumes_idempotent
 }
 
 #[test]
+fn nothing_is_pruned_without_permission_nor_past_it_nor_past_the_kept_window() {
+    let version = |n| Some(StateVersion::of(n));
+    assert_eq!(prune_target(version(50), None), None);
+    assert_eq!(prune_target(None, version(30)), None);
+    assert_eq!(prune_target(version(50), version(30)), version(30));
+    assert_eq!(prune_target(version(50), version(70)), version(50));
+}
+
+#[test]
 fn every_run_writes_the_status_radixd_reads_even_without_permission() {
     let tmp = tempfile::tempdir().unwrap();
     let state_manager = create_bootstrapped_state_manager_with_rounds_per_epoch(

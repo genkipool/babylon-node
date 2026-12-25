@@ -28,7 +28,7 @@ Las rutas de Rust empiezan en `core-rust/`; `state-manager` abrevia `state-manag
 
 | Cambio | Para qué | Activo de serie | Dónde |
 |---|---|---|---|
-| Ajustes de RocksDB: compresión zstd, bloques y ficheros más grandes, una sola caché compartida y un tope al registro de escritura (WAL) | Una base de datos más pequeña, menos ficheros abiertos y una caché de tamaño conocido | Sí | `state-manager/store/rocks_db.rs` |
+| Ajustes de RocksDB: compresión zstd, bloques y ficheros más grandes, una sola caché compartida un tope al registro de escritura (WAL) y 10 logs informativos de RocksDB como máximo | Una base de datos más pequeña, menos ficheros abiertos y una caché de tamaño conocido | Sí | `state-manager/store/rocks_db.rs` |
 | Los WAL que una versión antigua de este fork dejó en `wal/` vuelven al directorio de la base de datos | El nodo oficial solo aplica los que encuentra ahí | Sí; no hace nada si no hay `wal/` | `state-manager/store/rocks_db.rs` |
 | Ruta `/core/stream/ledger-transactions` en la Core API | Cada transacción con su recibo firmado, en nodos sin el índice de ejecución local | Sí | `core-api/handlers/stream_ledger_transactions.rs` |
 | `410 Gone` para el historial que el nodo ha podado | Antes se respondía `500` | Sí | `core-api/errors.rs` |
@@ -37,19 +37,23 @@ Las rutas de Rust empiezan en `core-rust/`; `state-manager` abrevia `state-manag
 | Las actualizaciones de protocolo ya validadas se recuerdan, y el resto se evalúan en paralelo | Un arranque más rápido con el mismo resultado | Sí | `state-manager/protocol/protocol_state.rs` |
 | La comprobación externa de la IP pública configurada se hace en segundo plano | El arranque esperaba a servicios externos | Sí | `p2p/hostip/StandardHostIp.java` |
 | La contraseña del almacén de claves puede venir de un fichero | No hace falta que esté en el entorno del proceso | **No** | `keys/Keys.java` |
-| El detector de fugas de memoria funciona con cualquier recolector de basura | Fallaba en cada recolección si el recolector no era G1 | Sí | `utils/MemoryLeakDetector.java` |
+| El detector de fugas de memoria ya no falla con recolectores de basura distintos de G1 | Fallaba en cada recolección; ahora, con uno que no conoce, no hace nada | Sí | `utils/MemoryLeakDetector.java` |
 | La métrica `rn_native_library_info` y los tiempos de arranque en el log | Saber qué compilación se ejecuta y en qué se va el arranque | Sí | `state-manager/metrics.rs`, `state-manager/state_manager.rs` |
 
 En `core-rust/state-manager/examples/` hay dos herramientas de línea de comandos para desarrollo:
 
-- `verify_ledger_stream` comprueba páginas guardadas de la ruta nueva con las raíces firmadas del
-  ledger.
+- `verify_ledger_stream` vuelve a calcular los hashes de páginas guardadas de la ruta nueva (ver
+  [La lectura del ledger](#la-lectura-del-ledger)).
 - `prune_copy` poda de una vez una **copia** de una base de datos, para medir y probar. No la uses
   nunca con una base de datos en uso.
 
 ## Volver al nodo oficial
 
-Para el nodo, cambia el programa y arráncalo con el mismo directorio de base de datos.
+Detén el nodo, cambia el programa y arráncalo con el mismo directorio de base de datos.
+
+Si usas `RADIX_NODE_KEYSTORE_PASSWORD_FILE`, pon en su lugar `RADIX_NODE_KEYSTORE_PASSWORD` antes de
+arrancar el nodo oficial: no conoce el fichero y no podría abrir la clave. Con radixd, quita
+`keystore_password_file` de `[java]`. El nodo oficial no hace caso de los demás ajustes nuevos.
 
 - **Una base de datos que nunca se ha podado** se abre con los dos nodos. Ambos usan las mismas
   tablas y guardan el WAL en el mismo sitio, y el nodo oficial lee los ficheros comprimidos con zstd.
@@ -66,8 +70,8 @@ no los vería y se perderían las últimas escrituras.
 
 ## Ajustes
 
-Todos son variables de entorno menos los de las dos últimas filas. Un número que no se puede leer
-cuenta como no puesto.
+Todos son variables de entorno del nodo menos las dos últimas filas: una propiedad del nodo y una
+variable que se lee al compilar. Un número que no se puede leer cuenta como no puesto.
 
 ### RocksDB
 
@@ -94,6 +98,8 @@ según RocksDB los va reescribiendo. Para convertirlo todo de una vez, pon
   `state_manager_recompression.done` junto al directorio de la base de datos, y los arranques
   siguientes no repiten la reescritura aunque la variable siga puesta. Si no, el log dice
   `recompression INCOMPLETE` y se vuelve a intentar en el siguiente arranque.
+- Para repetir la reescritura más adelante, por ejemplo tras cambiar el tamaño de bloque, borra antes
+  ese fichero.
 
 ### Ajustes de la poda
 
@@ -120,7 +126,8 @@ Solo cuentan si está puesta `RADIXDLT_HISTORY_PRUNING_KEEP_EPOCHS`. Lee antes
 ## Poda del historial
 
 La poda borra transacciones antiguas para liberar disco. **Lo que borra no se puede recuperar de este
-nodo.** Viene desactivada, y para activarla hacen falta dos pasos distintos.
+nodo.** Viene desactivada, y para activarla hacen falta dos pasos distintos. El espacio se libera según
+RocksDB reescribe sus ficheros, no al momento.
 
 ### Activarla
 
@@ -128,11 +135,11 @@ nodo.** Viene desactivada, y para activarla hacen falta dos pasos distintos.
 2. Escribe una versión de estado (*state version*) en el fichero de permiso. El nodo solo borra
    transacciones **por debajo** de esa versión. Sin el fichero no borra nada.
 
-Con radixd, `radix-cli export verify` puede escribir el fichero de permiso después de comprobar una
-copia exportada de ese historial. Sin radixd, escríbelo tú, y solo cuando estés seguro de que el
+Con radixd, `radix-cli export verify --allow-pruning=FICHERO` escribe el fichero de permiso después de
+comprobar con el nodo una copia exportada de ese historial; necesita también `--core-api` y `--network`. Sin radixd, escríbelo tú, y solo cuando estés seguro de que el
 historial se conserva en otro sitio.
 
-Una pasada borra hasta la menor de dos versiones: la del fichero y aquella en la que empiezan las épocas
+Pasada a pasada, el nodo borra hasta la menor de dos versiones: la del fichero y aquella en la que empiezan las épocas
 que se conservan. Por ejemplo, con estos valores:
 
 | | Versión de estado |
@@ -145,16 +152,16 @@ Si borras el fichero de permiso, la poda se detiene en la siguiente pasada. Lo b
 
 ### Por qué conserva al menos 8784 épocas
 
-Una transacción puede ser válida durante un máximo de 8640 épocas. Durante ese tiempo el nodo debe
+Una transacción puede ser válida durante un máximo de 8640 épocas, unos 30 días. Durante ese tiempo el nodo debe
 recordar que ya se confirmó, o podría aceptarla dos veces. La poda conserva esas épocas y 144 más de
-margen, se configure el número que se configure.
+margen, alrededor de medio día, se configure el número que se configure.
 
 ### Qué se borra y qué queda
 
 | Se borra por debajo del límite | Se conserva |
 |---|---|
 | Las transacciones, sus recibos y los datos de su ejecución local | Todo el estado actual: saldos, componentes, paquetes |
-| Sus hashes, así que ya no se pueden buscar por hash | Todas las pruebas firmadas del ledger |
+| Sus hashes, así que ya no se pueden buscar por hash | Las pruebas firmadas del ledger: la poda no las toca |
 | Los datos de los acumuladores de transacciones y recibos | Los recibos de cambio de época que el nodo lee al arrancar |
 
 Después de podar, el nodo:
@@ -199,13 +206,25 @@ curl -s http://127.0.0.1:3333/core/stream/ledger-transactions \
 - `next_state_version` dice dónde empieza la página siguiente. No aparece cuando la página ha llegado
   al final del ledger.
 - Cada transacción lleva `raw_ledger_transaction_base64`, `ledger_receipt_sbor_base64` e
-  `identifiers_sbor_base64`: los bytes a los que el consenso calcula el hash, en base64 estándar.
-- Quien lee puede calcular otra vez los hashes y compararlos con las raíces que firman los validadores
-  (`/core/stream/proofs`), así que no tiene que fiarse del nodo. `verify_ledger_stream` es un ejemplo.
+  `identifiers_sbor_base64`, en base64 estándar: los datos guardados con los que se pueden volver a
+  calcular los hashes que firman los validadores.
+- Quien calcule esos hashes y los compare con las pruebas firmadas de `/core/stream/proofs` no tiene que
+  fiarse del nodo.
+
+`verify_ledger_stream` hace la parte de los hashes:
+
+```sh
+cd core-rust
+cargo run -p state-manager --example verify_ledger_stream -- page1.json page2.json
+```
+
+Las páginas deben ir en orden, ser de una sola época y empezar en la transacción que cerró la anterior.
+La herramienta se detiene en el primer hash que no coincide, y muestra la primera y la última raíz.
+**No** comprueba firmas: comparar esas raíces con las pruebas firmadas queda en tu mano.
 
 | Código | Cuándo |
 |---|---|
-| `400` | Otra red, o un `limit` fuera de rango |
+| `400` | Otra red, un `limit` fuera de rango o un `from_state_version` menor que 1 |
 | `410` | Esa versión se podó |
 | `500` | Las tablas guardadas no concuerdan entre sí |
 
@@ -216,6 +235,9 @@ La definición completa está en
 
 ### Comprobar un cambio
 
+Aquí Gradle necesita Java 17: si tu Java por defecto es más nuevo, pon en `JAVA_HOME` una instalación
+de Java 17.
+
 ```sh
 (cd core-rust && cargo test -p state-manager -p core-api-server)
 ./gradlew :core:test --tests '*KeysPasswordTest' --tests '*MemoryLeakDetectorTest'
@@ -223,11 +245,11 @@ La definición completa está en
 
 | Prueba | Qué protege |
 |---|---|
-| `history_pruner_tests.rs` | El mínimo de épocas, los lotes atómicos, seguir después de una parada y que no se borre nada sin permiso |
+| `history_pruner_tests.rs` | El mínimo de épocas, los lotes atómicos, repetir un lote sin daño y que no se borre nada sin permiso |
 | `wal_relocation_tests` (en `rocks_db.rs`) | Que con la disposición oficial se lean las últimas escrituras de este fork |
-| `stream_ledger_transactions_tests.rs` | Los límites de página, la página siguiente, el historial podado y las tablas dañadas |
+| `stream_ledger_transactions_tests.rs` | Los límites de página, la página siguiente, el historial podado y que un error de almacenamiento no se devuelva como una página corta |
 | Las de `protocol_state.rs` | Que lo recordado de una actualización de protocolo solo se use con la misma red y configuración |
-| `KeysPasswordTest`, `MemoryLeakDetectorTest` | El fichero de la contraseña, y las zonas de memoria de cada recolector de basura |
+| `KeysPasswordTest`, `MemoryLeakDetectorTest` | El fichero de la contraseña, y la zona de generación antigua de los recolectores G1 y serie |
 
 ### Pasar a una versión oficial nueva
 
@@ -240,4 +262,4 @@ La definición completa está en
 5. Si ha cambiado la forma de evaluar las actualizaciones de protocolo, cambia `READINESS_CACHE_FORMAT`,
    para que no se use lo recordado antes.
 6. Pasa las comprobaciones de arriba, arranca el nodo con una copia de una base de datos y comprueba
-   páginas de la lectura del ledger con `verify_ledger_stream`.
+   páginas como en [La lectura del ledger](#la-lectura-del-ledger).

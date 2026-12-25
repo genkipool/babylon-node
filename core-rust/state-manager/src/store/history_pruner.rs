@@ -224,6 +224,15 @@ fn write_atomically(path: &Path, text: &str) -> std::io::Result<()> {
     std::fs::rename(&tmp, path)
 }
 
+/// Where pruning stops: the start of the kept window or the version radixd allows, whichever is
+/// lower. `None`, so nothing is pruned, while either is unknown.
+fn prune_target(
+    floor: Option<StateVersion>,
+    allowed: Option<StateVersion>,
+) -> Option<StateVersion> {
+    Some(floor?.min(allowed?))
+}
+
 /// The periodic pruner.
 pub struct HistoryPruner {
     database: Arc<DbLock<ActualStateManagerDatabase>>,
@@ -285,10 +294,7 @@ impl HistoryPruner {
             .get_history_pruning_progress()
             .or_else(|| database.get_first_stored_transaction_version())
             .unwrap_or(StateVersion::of(1));
-        let target = match (floor, allowed) {
-            (Some(floor), Some(allowed)) => Some(floor.min(allowed)),
-            _ => None,
-        };
+        let target = prune_target(floor, allowed);
         let from = cursor;
         let mut totals = HistoryBatchStats::default();
         if let Some(target) = target.filter(|t| cursor < *t) {
