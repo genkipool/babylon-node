@@ -60,20 +60,26 @@ start the official node: it does not know the file and could not open the key. W
 - **A database that was never pruned** opens in either node. Both use the same tables and keep the
   write-ahead log in the same place, and the official node reads files compressed with zstd. It
   writes new files its own way.
-- **A pruned database** opens in the official node v1.4.0.0 too. Tested on Stokenet with a copy of a
-  pruned database, on a node that does not validate: it synced from version 42.15 million to the tip
-  (46.88 million), started again after a stop, and had the same state, transaction and receipt roots
-  as another node; this fork then opened that same database and went on. The pruned history does not
-  come back: the official node answers requests for it with an error, `400`, or `500` for version 1.
-  It has not been tested on mainnet or on a validator. If you want to be able to go back to the full
-  history, make sure before pruning that you can restore a full snapshot.
+- **A pruned database** opens in the official node v1.4.0.0 too. The pruned history does not come
+  back: the official node answers requests for it with an error, `400`, or `500` for version 1. If you
+  want to be able to go back to the full history, make sure before pruning that you can restore a full
+  snapshot. Tested on 25 December 2026, on copies of pruned databases except for the validator:
+
+  | Where | What was done | Result |
+  |---|---|---|
+  | Stokenet, full node | The official node synced from version 42.15 million to the tip, with a stop and a new start on the way; then this fork opened the same database | Same state, transaction and receipt roots as another node; the fork went on |
+  | Mainnet, full node | The same, from version 577.99 million to 580.00 million, stopped and started at the tip | The same, with the official node before and after its restart, and with the fork |
+  | Stokenet, validator | The official node validated for 20 minutes on the validator's own database, then the node went back to the fork | No proposal missed among the last 100, checked every minute |
+
+  It has not been tested on a mainnet validator.
 
 The database holds two entries the official node does not know, both in its `extensions_data`
 table: the remembered protocol updates and the point the pruner has reached.
 
 One case needs care: a database written by an early version of this fork may still keep its
 write-ahead logs in `wal/`. Start the current fork on it once **before** going back. The official
-node would not see those logs, and the latest writes would be lost.
+node would not see those logs, and the latest writes would be lost: on a mainnet copy started without
+this step, it stopped with an error 3 seconds after starting.
 
 ## Settings
 

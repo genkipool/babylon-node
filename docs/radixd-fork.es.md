@@ -61,20 +61,27 @@ arrancar el nodo oficial: no conoce el fichero y no podría abrir la clave. Con 
 - **Una base de datos que nunca se ha podado** se abre con los dos nodos. Ambos usan las mismas
   tablas y guardan el WAL en el mismo sitio, y el nodo oficial lee los ficheros comprimidos con zstd.
   Los ficheros nuevos los escribe a su manera.
-- **Una base de datos podada** también se abre con el nodo oficial v1.4.0.0. Probado en Stokenet con
-  una copia de una base podada, en un nodo que no valida: sincronizó desde la versión 42,15 millones
-  hasta la punta (46,88 millones), volvió a arrancar tras pararlo y tenía las mismas raíces de estado,
-  de transacciones y de recibos que otro nodo; después este fork abrió esa misma base y siguió. El
-  historial podado no vuelve: si se le pide, el nodo oficial responde con un error, `400`, o `500` para
-  la versión 1. No se ha probado en mainnet ni en un validador. Si quieres poder volver al historial
-  completo, antes de podar asegúrate de que puedes restaurar un snapshot completo.
+- **Una base de datos podada** también se abre con el nodo oficial v1.4.0.0. El historial podado no
+  vuelve: si se le pide, el nodo oficial responde con un error, `400`, o `500` para la versión 1. Si
+  quieres poder volver al historial completo, antes de podar asegúrate de que puedes restaurar un
+  snapshot completo. Probado el 25 de diciembre de 2026, con copias de bases podadas salvo en el
+  validador:
+
+  | Dónde | Qué se hizo | Resultado |
+  |---|---|---|
+  | Stokenet, nodo completo | El nodo oficial sincronizó desde la versión 42,15 millones hasta la punta, con una parada y un nuevo arranque por el camino; después este fork abrió la misma base | Las mismas raíces de estado, de transacciones y de recibos que otro nodo; el fork siguió |
+  | Mainnet, nodo completo | Lo mismo, desde la versión 577,99 millones hasta la 580,00 millones, parado y arrancado en la punta | Lo mismo, con el nodo oficial antes y después de reiniciarlo, y con el fork |
+  | Stokenet, validador | El nodo oficial validó 20 minutos con la propia base del validador y después el nodo volvió al fork | Ninguna propuesta fallada entre las últimas 100, mirado cada minuto |
+
+  No se ha probado en un validador de mainnet.
 
 La base de datos guarda dos datos que el nodo oficial no conoce, los dos en su tabla
 `extensions_data`: las actualizaciones de protocolo recordadas y el punto al que ha llegado la poda.
 
 Hay un caso que pide cuidado: una base de datos escrita por una versión antigua de este fork puede
 tener aún los WAL en `wal/`. Arráncala una vez con el fork actual **antes** de volver. El nodo oficial
-no los vería y se perderían las últimas escrituras.
+no los vería y se perderían las últimas escrituras: en una copia de mainnet arrancada sin este paso,
+se paró con un error a los 3 segundos.
 
 ## Ajustes
 
