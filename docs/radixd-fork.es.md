@@ -61,8 +61,13 @@ arrancar el nodo oficial: no conoce el fichero y no podría abrir la clave. Con 
 - **Una base de datos que nunca se ha podado** se abre con los dos nodos. Ambos usan las mismas
   tablas y guardan el WAL en el mismo sitio, y el nodo oficial lee los ficheros comprimidos con zstd.
   Los ficheros nuevos los escribe a su manera.
-- **Una base de datos podada** no se ha probado con el nodo oficial. Si quieres poder volver, antes de
-  podar asegúrate de que puedes restaurar un snapshot completo.
+- **Una base de datos podada** también se abre con el nodo oficial v1.4.0.0. Probado en Stokenet con
+  una copia de una base podada, en un nodo que no valida: sincronizó desde la versión 42,15 millones
+  hasta la punta (46,88 millones), volvió a arrancar tras pararlo y tenía las mismas raíces de estado,
+  de transacciones y de recibos que otro nodo; después este fork abrió esa misma base y siguió. El
+  historial podado no vuelve: si se le pide, el nodo oficial responde con un error, `400`, o `500` para
+  la versión 1. No se ha probado en mainnet ni en un validador. Si quieres poder volver al historial
+  completo, antes de podar asegúrate de que puedes restaurar un snapshot completo.
 
 La base de datos guarda dos datos que el nodo oficial no conoce, los dos en su tabla
 `extensions_data`: las actualizaciones de protocolo recordadas y el punto al que ha llegado la poda.

@@ -60,8 +60,13 @@ start the official node: it does not know the file and could not open the key. W
 - **A database that was never pruned** opens in either node. Both use the same tables and keep the
   write-ahead log in the same place, and the official node reads files compressed with zstd. It
   writes new files its own way.
-- **A pruned database** has not been tested with the official node. Before pruning, make sure you
-  can restore a full snapshot if you want to be able to go back.
+- **A pruned database** opens in the official node v1.4.0.0 too. Tested on Stokenet with a copy of a
+  pruned database, on a node that does not validate: it synced from version 42.15 million to the tip
+  (46.88 million), started again after a stop, and had the same state, transaction and receipt roots
+  as another node; this fork then opened that same database and went on. The pruned history does not
+  come back: the official node answers requests for it with an error, `400`, or `500` for version 1.
+  It has not been tested on mainnet or on a validator. If you want to be able to go back to the full
+  history, make sure before pruning that you can restore a full snapshot.
 
 The database holds two entries the official node does not know, both in its `extensions_data`
 table: the remembered protocol updates and the point the pruner has reached.
