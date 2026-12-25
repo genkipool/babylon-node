@@ -8628,7 +8628,7 @@ components:
           description: |
             Identifiers for the state on top of which the returned transactions were executed (ie `from_state_version - 1`).
             This should be used for sanity-checking that you're reading from the ledger history you're expecting.
-            If this is field is missing, the previous state does not exist (`from_state_version` is 1), or this node has pruned it (`from_state_version` is the first version it still stores).
+            If this field is missing, the previous state does not exist (`from_state_version` is 1), or this node has pruned it (`from_state_version` is the first version it still stores).
         from_state_version:
           $ref: "#/components/schemas/StateVersion"
           description: |
