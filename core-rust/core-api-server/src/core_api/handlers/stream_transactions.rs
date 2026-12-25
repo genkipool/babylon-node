@@ -49,28 +49,25 @@ pub(crate) async fn handle_stream_transactions(
 
     let max_ledger_state_version = to_api_state_version(database.max_state_version())?;
 
-    let previous_state_identifiers = match from_state_version.previous() {
-        Ok(previous_state_version) => {
-            if previous_state_version.number() == 0 {
-                None
-            } else {
-                let identifiers = database
-                    .get_committed_transaction_identifiers(previous_state_version)
-                    .ok_or_else(|| detailed_error(
-                        StatusCode::BAD_REQUEST,
-                        "The requested state version is out of bounds",
-                        models::StreamTransactionsErrorDetails::RequestedStateVersionOutOfBoundsErrorDetails {
-                            max_ledger_state_version
-                        }
-                    ))?;
-                Some(Box::new(to_api_committed_state_identifiers(
-                    previous_state_version,
-                    &identifiers.resultant_ledger_hashes,
-                )?))
-            }
-        }
-        Err(_) => None,
-    };
+    let previous_state_identifiers = previous_identifiers(
+        from_state_version,
+        database.get_first_stored_transaction_version(),
+        |version| database.get_committed_transaction_identifiers(version),
+    )
+    .map_err(|OutOfBounds| {
+        detailed_error(
+            StatusCode::BAD_REQUEST,
+            "The requested state version is out of bounds",
+            models::StreamTransactionsErrorDetails::RequestedStateVersionOutOfBoundsErrorDetails {
+                max_ledger_state_version,
+            },
+        )
+    })?
+    .map(|(version, identifiers)| {
+        to_api_committed_state_identifiers(version, &identifiers.resultant_ledger_hashes)
+            .map(Box::new)
+    })
+    .transpose()?;
 
     let mut response = models::StreamTransactionsResponse {
         previous_state_identifiers,
@@ -1070,4 +1067,55 @@ pub fn to_api_intent_core_v2(
         blobs_hex,
         message,
     })
+}
+
+/// The requested version is past the top of the ledger.
+#[derive(Debug, PartialEq, Eq)]
+struct OutOfBounds;
+
+/// The identifiers of the version before `from`, with that version. There are none before the
+/// first version of the ledger, nor, on a pruned node, before the first one it still stores
+/// (`first_stored`): they were pruned with their transaction.
+fn previous_identifiers<I>(
+    from: StateVersion,
+    first_stored: Option<StateVersion>,
+    read: impl FnOnce(StateVersion) -> Option<I>,
+) -> Result<Option<(StateVersion, I)>, OutOfBounds> {
+    let previous = match from.previous() {
+        Ok(previous) if previous.number() > 0 => previous,
+        _ => return Ok(None),
+    };
+    match read(previous) {
+        Some(identifiers) => Ok(Some((previous, identifiers))),
+        None if first_stored == Some(from) => Ok(None),
+        None => Err(OutOfBounds),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What is said before `from` by a node that stores the versions `first..=top`.
+    fn before(from: u64, first: u64, top: u64) -> Result<Option<(StateVersion, u64)>, OutOfBounds> {
+        let first_stored = Some(StateVersion::of(first));
+        previous_identifiers(StateVersion::of(from), first_stored, |version| {
+            let version = version.number();
+            (first..=top).contains(&version).then_some(version)
+        })
+    }
+
+    #[test]
+    fn a_pruned_node_answers_from_the_first_version_it_stores() {
+        assert_eq!(before(50, 50, 90), Ok(None));
+        assert_eq!(before(51, 50, 90), Ok(Some((StateVersion::of(50), 50))));
+    }
+
+    #[test]
+    fn an_unpruned_node_answers_as_the_official_one() {
+        assert_eq!(before(1, 1, 90), Ok(None));
+        assert_eq!(before(2, 1, 90), Ok(Some((StateVersion::of(1), 1))));
+        assert_eq!(before(91, 1, 90), Ok(Some((StateVersion::of(90), 90))));
+        assert_eq!(before(92, 1, 90), Err(OutOfBounds));
+    }
 }

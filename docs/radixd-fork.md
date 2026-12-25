@@ -26,12 +26,14 @@ notes link to it. How to build it and give it to radixd is in
 Paths in Rust start at `core-rust/`; `state-manager` stands for `state-manager/src` and `core-api`
 for `core-api-server/src/core_api`. Paths in Java start at `core/src/main/java/com/radixdlt/`.
 
+On this page, *the database directory* is the `state_manager` folder inside the node's `db.location`.
+
 | Change | Why | Active by default | Where |
 |---|---|---|---|
 | RocksDB settings: zstd compression, larger blocks and files, one shared cache, a cap on the write-ahead log, at most 10 RocksDB info logs | A smaller database, fewer open files and a cache of known size | Yes | `state-manager/store/rocks_db.rs` |
 | Write-ahead logs left in `wal/` by an early version of this fork are moved back into the database directory | The official node only replays the logs it finds there | Yes; does nothing when there is no `wal/` | `state-manager/store/rocks_db.rs` |
-| Core API route `/core/stream/ledger-transactions` | Every transaction with its signed receipt, on nodes without the local execution index | Yes | `core-api/handlers/stream_ledger_transactions.rs` |
-| `410 Gone` for history the node has pruned | The answer was a `500` | Yes | `core-api/errors.rs` |
+| Core API route `/core/stream/ledger-transactions` | Every transaction with its receipt, which the signed ledger proofs cover, on nodes without the local execution index | Yes | `core-api/handlers/stream_ledger_transactions.rs` |
+| `410 Gone` for history the node has pruned | The answer was a `500`, or a `400` that did not mention pruning | Yes | `core-api/errors.rs` |
 | A sync request from a peer for pruned history is refused at once | The node read a batch of proofs before finding it had nothing to serve | Yes | `state-manager/store/rocks_db.rs` |
 | History pruning | Room on disk | **No** | `state-manager/store/history_pruner.rs` |
 | Validated protocol updates are remembered, and the rest are evaluated in parallel | A faster start with the same result | Yes | `state-manager/protocol/protocol_state.rs` |
@@ -42,14 +44,14 @@ for `core-api-server/src/core_api`. Paths in Java start at `core/src/main/java/c
 
 Two command-line tools for developers are in `core-rust/state-manager/examples/`:
 
-- `verify_ledger_stream` works out the hashes of saved pages of the new route again (see
+- `verify_ledger_stream` recomputes the hashes of pages saved from the new route (see
   [The ledger stream](#the-ledger-stream)).
 - `prune_copy` prunes a **copy** of a database in one go, to measure and test. Never run it on a
   database in use.
 
 ## Going back to the official node
 
-Stop the node, change the program and start it on the same database directory.
+Stop the node, change the program and start it with the same `db.location`.
 
 If you use `RADIX_NODE_KEYSTORE_PASSWORD_FILE`, set `RADIX_NODE_KEYSTORE_PASSWORD` instead before you
 start the official node: it does not know the file and could not open the key. With radixd, remove
@@ -87,8 +89,9 @@ read when building. A number that cannot be read counts as not set.
 | `RADIXDLT_ROCKSDB_PERIODIC_COMPACTION_HOURS` | not set | Files older than this are rewritten in the background, so old data takes the new settings |
 | `RADIX_RUN_FULL_COMPACTION_ONCE` | not set | `1` rewrites the whole database at the next start (see below) |
 
-These settings shape the files written from then on; the ones already on disk change as RocksDB
-rewrites them. To convert everything at once, set `RADIX_RUN_FULL_COMPACTION_ONCE=1`:
+Compression, block size and target file size shape the files written from then on; the ones already on
+disk change as RocksDB rewrites them. The other settings apply from the next start. To convert every
+file at once, set `RADIX_RUN_FULL_COMPACTION_ONCE=1`:
 
 - The node does not start working until it ends, which can take hours on a large ledger. Do not do
   it on an active validator.
@@ -107,7 +110,7 @@ These only matter once `RADIXDLT_HISTORY_PRUNING_KEEP_EPOCHS` is set. Read
 | Variable | Default | What it does |
 |---|---|---|
 | `RADIXDLT_HISTORY_PRUNING_KEEP_EPOCHS` | not set | **Turns pruning on** and says how many epochs of history to keep. Any number does, `0` included; the node never keeps fewer than 8,784 |
-| `RADIXDLT_HISTORY_PRUNING_ALLOWED_FILE` | `history_pruning_allowed` in the database directory | The permission file |
+| `RADIXDLT_HISTORY_PRUNING_ALLOWED_FILE` | `history_pruning_allowed` in the database directory (`<db.location>/state_manager`) | The permission file |
 | `RADIXDLT_HISTORY_PRUNING_BATCH_VERSIONS` | `10000` | Transactions deleted in each batch |
 | `RADIXDLT_HISTORY_PRUNING_BATCHES_PER_RUN` | `100` | Batches in each run, at most |
 | `RADIXDLT_HISTORY_PRUNING_PAUSE_MS` | `20` | Pause after each batch, in milliseconds |
@@ -167,7 +170,8 @@ After pruning, the node:
 - answers `410 Gone` when the Core API is asked for a deleted transaction on
   `/core/stream/transactions`, `/core/stream/ledger-transactions`,
   `/core/lts/stream/transaction-outcomes` or `/core/lts/stream/account-transaction-outcomes`; the
-  message gives the first version it still has;
+  message gives the first version it still has. Asked from that version, `/core/stream/transactions`
+  leaves out `previous_state_identifiers`, which were deleted;
 - cannot help other nodes sync the part it deleted.
 
 Each batch is deleted in a single atomic write that also records the point reached. If the node
@@ -245,6 +249,7 @@ Gradle needs Java 17 here: if your default Java is newer, set `JAVA_HOME` to a J
 | `history_pruner_tests.rs` | The minimum of kept epochs, atomic batches, repeating a batch safely, and that nothing is deleted without permission |
 | `wal_relocation_tests` (in `rocks_db.rs`) | That the official layout reads the latest writes made by this fork |
 | `stream_ledger_transactions_tests.rs` | Page limits, the next page, pruned history, and that a storage error is not returned as a short page |
+| Tests in `stream_transactions.rs` | That a pruned node answers from the first version it still has |
 | Tests in `protocol_state.rs` | That what is remembered of a protocol update is only used on the same network and configuration |
 | `KeysPasswordTest`, `MemoryLeakDetectorTest` | The password file, and the old-generation pool of the G1 and serial collectors |
 

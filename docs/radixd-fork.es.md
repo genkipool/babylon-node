@@ -26,12 +26,15 @@ notas antiguas que la enlazan. Cómo compilarla y dársela a radixd está en la
 Las rutas de Rust empiezan en `core-rust/`; `state-manager` abrevia `state-manager/src` y `core-api`,
 `core-api-server/src/core_api`. Las de Java empiezan en `core/src/main/java/com/radixdlt/`.
 
+En esta página, *el directorio de la base de datos* es la carpeta `state_manager` que hay dentro de
+`db.location`, la propiedad del nodo.
+
 | Cambio | Para qué | Activo de serie | Dónde |
 |---|---|---|---|
-| Ajustes de RocksDB: compresión zstd, bloques y ficheros más grandes, una sola caché compartida un tope al registro de escritura (WAL) y 10 logs informativos de RocksDB como máximo | Una base de datos más pequeña, menos ficheros abiertos y una caché de tamaño conocido | Sí | `state-manager/store/rocks_db.rs` |
+| Ajustes de RocksDB: compresión zstd, bloques y ficheros más grandes, una sola caché compartida, un tope al registro de escritura (WAL) y 10 logs informativos de RocksDB como máximo | Una base de datos más pequeña, menos ficheros abiertos y una caché de tamaño conocido | Sí | `state-manager/store/rocks_db.rs` |
 | Los WAL que una versión antigua de este fork dejó en `wal/` vuelven al directorio de la base de datos | El nodo oficial solo aplica los que encuentra ahí | Sí; no hace nada si no hay `wal/` | `state-manager/store/rocks_db.rs` |
-| Ruta `/core/stream/ledger-transactions` en la Core API | Cada transacción con su recibo firmado, en nodos sin el índice de ejecución local | Sí | `core-api/handlers/stream_ledger_transactions.rs` |
-| `410 Gone` para el historial que el nodo ha podado | Antes se respondía `500` | Sí | `core-api/errors.rs` |
+| Ruta `/core/stream/ledger-transactions` en la Core API | Cada transacción con su recibo, que las pruebas firmadas del ledger cubren, en nodos sin el índice de ejecución local | Sí | `core-api/handlers/stream_ledger_transactions.rs` |
+| `410 Gone` para el historial que el nodo ha podado | Antes se respondía `500`, o un `400` que no hablaba de la poda | Sí | `core-api/errors.rs` |
 | Si otro nodo pide sincronizar historial podado, se le rechaza al momento | El nodo leía un lote de pruebas antes de ver que no tenía nada que servir | Sí | `state-manager/store/rocks_db.rs` |
 | Poda del historial | Espacio en disco | **No** | `state-manager/store/history_pruner.rs` |
 | Las actualizaciones de protocolo ya validadas se recuerdan, y el resto se evalúan en paralelo | Un arranque más rápido con el mismo resultado | Sí | `state-manager/protocol/protocol_state.rs` |
@@ -49,7 +52,7 @@ En `core-rust/state-manager/examples/` hay dos herramientas de línea de comando
 
 ## Volver al nodo oficial
 
-Detén el nodo, cambia el programa y arráncalo con el mismo directorio de base de datos.
+Detén el nodo, cambia el programa y arráncalo con el mismo `db.location`.
 
 Si usas `RADIX_NODE_KEYSTORE_PASSWORD_FILE`, pon en su lugar `RADIX_NODE_KEYSTORE_PASSWORD` antes de
 arrancar el nodo oficial: no conoce el fichero y no podría abrir la clave. Con radixd, quita
@@ -87,8 +90,9 @@ variable que se lee al compilar. Un número que no se puede leer cuenta como no 
 | `RADIXDLT_ROCKSDB_PERIODIC_COMPACTION_HOURS` | sin poner | Los ficheros con más horas que estas se reescriben en segundo plano, y así los datos antiguos toman los ajustes nuevos |
 | `RADIX_RUN_FULL_COMPACTION_ONCE` | sin poner | `1` reescribe la base de datos entera en el siguiente arranque (ver abajo) |
 
-Estos ajustes valen para los ficheros que se escriban desde entonces; los que ya están en disco cambian
-según RocksDB los va reescribiendo. Para convertirlo todo de una vez, pon
+La compresión, el tamaño de bloque y el de fichero valen para los ficheros que se escriban desde
+entonces; los que ya están en disco cambian según RocksDB los va reescribiendo. Los demás ajustes se
+aplican desde el siguiente arranque. Para convertir todos los ficheros de una vez, pon
 `RADIX_RUN_FULL_COMPACTION_ONCE=1`:
 
 - El nodo no empieza a trabajar hasta que acaba, y con un ledger grande puede tardar horas. No lo hagas
@@ -109,7 +113,7 @@ Solo cuentan si está puesta `RADIXDLT_HISTORY_PRUNING_KEEP_EPOCHS`. Lee antes
 | Variable | Por defecto | Qué hace |
 |---|---|---|
 | `RADIXDLT_HISTORY_PRUNING_KEEP_EPOCHS` | sin poner | **Activa la poda** y dice cuántas épocas de historial se conservan. Vale cualquier número, también `0`; el nodo nunca conserva menos de 8784 |
-| `RADIXDLT_HISTORY_PRUNING_ALLOWED_FILE` | `history_pruning_allowed` en el directorio de la base de datos | El fichero de permiso |
+| `RADIXDLT_HISTORY_PRUNING_ALLOWED_FILE` | `history_pruning_allowed` en el directorio de la base de datos (`<db.location>/state_manager`) | El fichero de permiso |
 | `RADIXDLT_HISTORY_PRUNING_BATCH_VERSIONS` | `10000` | Transacciones que se borran en cada lote |
 | `RADIXDLT_HISTORY_PRUNING_BATCHES_PER_RUN` | `100` | Lotes de cada pasada, como máximo |
 | `RADIXDLT_HISTORY_PRUNING_PAUSE_MS` | `20` | Pausa después de cada lote, en milisegundos |
@@ -169,7 +173,8 @@ Después de podar, el nodo:
 - responde `410 Gone` cuando se le pide a la Core API una transacción borrada en
   `/core/stream/transactions`, `/core/stream/ledger-transactions`,
   `/core/lts/stream/transaction-outcomes` o `/core/lts/stream/account-transaction-outcomes`; el mensaje
-  da la primera versión que conserva;
+  da la primera versión que conserva. Si se pide desde esa versión, `/core/stream/transactions` no
+  incluye `previous_state_identifiers`, que se borró;
 - no puede ayudar a otros nodos a sincronizar la parte borrada.
 
 Cada lote se borra en una sola escritura atómica, que también anota el punto alcanzado. Si el nodo se
@@ -248,6 +253,7 @@ de Java 17.
 | `history_pruner_tests.rs` | El mínimo de épocas, los lotes atómicos, repetir un lote sin daño y que no se borre nada sin permiso |
 | `wal_relocation_tests` (en `rocks_db.rs`) | Que con la disposición oficial se lean las últimas escrituras de este fork |
 | `stream_ledger_transactions_tests.rs` | Los límites de página, la página siguiente, el historial podado y que un error de almacenamiento no se devuelva como una página corta |
+| Las de `stream_transactions.rs` | Que un nodo podado responda desde la primera versión que conserva |
 | Las de `protocol_state.rs` | Que lo recordado de una actualización de protocolo solo se use con la misma red y configuración |
 | `KeysPasswordTest`, `MemoryLeakDetectorTest` | El fichero de la contraseña, y la zona de generación antigua de los recolectores G1 y serie |
 
