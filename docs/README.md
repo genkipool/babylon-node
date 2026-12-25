@@ -6,6 +6,7 @@ For general Babylon documentation, please visit https://docs.radixdlt.com/.
 
 ## Contents
 
+- [What this fork changes](./radixd-fork.md) ([en español](./radixd-fork.es.md))
 - [Development](./development)
 - [Branching Strategy](./branching-strategy.md)
 - [Logging and Monitoring](./logging-and-monitoring)

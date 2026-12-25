@@ -902,7 +902,7 @@ paths:
       description: |
         Returns committed transactions with their on-ledger receipts, from the column families every
         node keeps, so it works with the local transaction execution index off. Everything is
-        canonical SBOR in hex, exactly what consensus hashes: a reader can recompute each receipt's
+        canonical SBOR in base64, exactly what consensus hashes: a reader can recompute each receipt's
         hash and check it against the receipt accumulator root of the signed ledger proofs
         (`/stream/proofs`), without trusting the node for the content.
 
