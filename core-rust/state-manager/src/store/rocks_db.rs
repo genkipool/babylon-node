@@ -532,16 +532,6 @@ impl ActualStateManagerDatabase {
         Ok(state_manager_database)
     }
 
-    /// The history pruner's cursor: every transaction below it is pruned. `None` before the
-    /// first pruning batch.
-    pub fn get_history_pruning_progress(&self) -> Option<StateVersion> {
-        self.open_read_context()
-            .cf(ExtensionsDataCf)
-            .get(&ExtensionsDataKey::HistoryPruningProgress)
-            .and_then(|bytes| <[u8; 8]>::try_from(bytes.as_slice()).ok())
-            .map(|be| StateVersion::of(u64::from_be_bytes(be)))
-    }
-
     /// One history pruning batch: deletes the history of the transactions in `[from, to)` and
     /// moves the cursor to `to`, all in one atomic write. A crash leaves either nothing or the
     /// whole batch done, so the pruner resumes from the cursor without repeating or skipping.
@@ -717,6 +707,16 @@ impl ActualStateManagerDatabase {
 }
 
 impl<R: ReadableRocks> StateManagerDatabase<R> {
+    /// The history pruner's cursor: every transaction below it is pruned. `None` before the
+    /// first pruning batch.
+    pub fn get_history_pruning_progress(&self) -> Option<StateVersion> {
+        self.open_read_context()
+            .cf(ExtensionsDataCf)
+            .get(&ExtensionsDataKey::HistoryPruningProgress)
+            .and_then(|bytes| <[u8; 8]>::try_from(bytes.as_slice()).ok())
+            .map(|be| StateVersion::of(u64::from_be_bytes(be)))
+    }
+
     /// Starts a read-only interaction with the DB through per-CF type-safe APIs.
     fn open_read_context(&self) -> TypedDbContext<'_, R, NoWriteSupport> {
         TypedDbContext::new(&self.rocks, NoWriteSupport)
@@ -1401,9 +1401,16 @@ impl<'r> Iterator for RocksDBLedgerTransactionBundleIterator<'r> {
 
 impl<R: ReadableRocks> IterableTransactionStore for StateManagerDatabase<R> {
     fn get_first_stored_transaction_version(&self) -> Option<StateVersion> {
+        // From the pruner's cursor on: a search from the start walks over every row it deleted
+        // that RocksDB has not compacted away yet.
+        let pruned_to = self
+            .get_history_pruning_progress()
+            .unwrap_or_else(StateVersion::pre_genesis);
         self.open_read_context()
             .cf(RawLedgerTransactionsCf)
-            .get_first_key()
+            .iterate_from(&pruned_to, Direction::Forward)
+            .next()
+            .map(|(version, _)| version)
     }
 
     fn get_ledger_transaction_bundle_iter(
