@@ -233,6 +233,56 @@ fn prune_target(
     Some(floor?.min(allowed?))
 }
 
+/// While pruning goes on, its log line comes this often at most.
+const LOG_EVERY: Duration = Duration::from_secs(600);
+
+/// What was pruned since the last log line, added up so that a long catch-up is one line every
+/// [`LOG_EVERY`] and not one per run.
+#[derive(Default)]
+struct Unlogged {
+    /// The first and last versions of the runs added up; `None` when there is nothing to tell.
+    versions: Option<(u64, u64)>,
+    totals: HistoryBatchStats,
+    runs: u32,
+    busy: Duration,
+    target: u64,
+    last_line: Option<std::time::Instant>,
+}
+
+impl Unlogged {
+    fn add(&mut self, (from, to): (u64, u64), stats: &HistoryBatchStats, busy: Duration) {
+        self.versions = Some((self.versions.map_or(from, |(first, _)| first), to));
+        self.totals.transactions += stats.transactions;
+        self.totals.hash_rows += stats.hash_rows;
+        self.totals.kept_receipts += stats.kept_receipts;
+        self.runs = self.runs.saturating_add(1);
+        self.busy += busy;
+    }
+
+    /// The line to log at `now`, if there is something to tell and the last one is old enough.
+    fn line(&mut self, now: std::time::Instant) -> Option<String> {
+        let recent = |last| now.saturating_duration_since(last) < LOG_EVERY;
+        if self.last_line.is_some_and(recent) {
+            return None;
+        }
+        let (from, to) = self.versions?;
+        let line = format!(
+            "history pruning: versions {from}..{to} pruned, runs: {} ({} transactions, {} hash index rows, {} epoch-change receipts kept), {} ms of work; pruning may go up to version {}",
+            self.runs,
+            self.totals.transactions,
+            self.totals.hash_rows,
+            self.totals.kept_receipts,
+            self.busy.as_millis(),
+            self.target,
+        );
+        *self = Self {
+            last_line: Some(now),
+            ..Self::default()
+        };
+        Some(line)
+    }
+}
+
 /// The periodic pruner.
 pub struct HistoryPruner {
     database: Arc<DbLock<ActualStateManagerDatabase>>,
@@ -240,6 +290,7 @@ pub struct HistoryPruner {
     triggers: Vec<ProtocolUpdateTrigger>,
     /// Kept across runs, so a run with nothing to do does not hide the last real one.
     last_prune: std::sync::Mutex<Option<LastPrune>>,
+    unlogged: std::sync::Mutex<Unlogged>,
 }
 
 impl HistoryPruner {
@@ -253,6 +304,7 @@ impl HistoryPruner {
             config,
             triggers: resolve_protocol_config(network).protocol_update_triggers,
             last_prune: std::sync::Mutex::new(None),
+            unlogged: std::sync::Mutex::default(),
         }
     }
 
@@ -268,6 +320,12 @@ impl HistoryPruner {
             .parse::<u64>()
             .ok()
             .map(StateVersion::of)
+    }
+
+    fn unlogged(&self) -> std::sync::MutexGuard<'_, Unlogged> {
+        self.unlogged
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     /// One run: up to `batches_per_run` batches towards the target. Returns the transactions
@@ -316,17 +374,14 @@ impl HistoryPruner {
                 cursor = to;
                 std::thread::sleep(self.config.pause_between_batches);
             }
-            info!(
-                "history pruning: versions {}..{} pruned ({} transactions, {} hash index rows, {} epoch-change receipts kept) in {} ms; target {}; RSS {} MB",
-                from.number(),
-                cursor.number(),
-                totals.transactions,
-                totals.hash_rows,
-                totals.kept_receipts,
-                started.elapsed().as_millis(),
-                target.number(),
-                rss_mb(),
-            );
+            let mut unlogged = self.unlogged();
+            unlogged.add((from.number(), cursor.number()), &totals, started.elapsed());
+            unlogged.target = target.number();
+        }
+        // Also after a run with nothing to prune: it tells what the runs before it left untold.
+        let line = self.unlogged().line(std::time::Instant::now());
+        if let Some(line) = line {
+            info!("{line}; RSS {} MB", rss_mb());
         }
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)

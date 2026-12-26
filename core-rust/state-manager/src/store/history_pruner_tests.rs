@@ -207,3 +207,41 @@ fn the_status_text_is_the_json_radixd_parses() {
     assert_eq!(v["last_prune"]["transactions"], 801);
     assert_eq!(v["last_prune"]["unix"], 1_799_999_000_u64);
 }
+
+#[test]
+fn a_long_catch_up_is_one_line_every_ten_minutes_with_everything_added_up() {
+    let stats = |transactions, hash_rows, kept_receipts| HistoryBatchStats {
+        transactions,
+        hash_rows,
+        kept_receipts,
+    };
+    let start = std::time::Instant::now();
+    let at = |seconds| start + Duration::from_secs(seconds);
+    let mut unlogged = Unlogged::default();
+    assert_eq!(
+        unlogged.line(at(0)),
+        None,
+        "nothing pruned, nothing to tell"
+    );
+
+    // The first run is told at once.
+    unlogged.add((1, 100), &stats(99, 98, 1), Duration::from_millis(5));
+    unlogged.target = 500;
+    assert_eq!(
+        unlogged.line(at(0)).as_deref(),
+        Some("history pruning: versions 1..100 pruned, runs: 1 (99 transactions, 98 hash index rows, 1 epoch-change receipts kept), 5 ms of work; pruning may go up to version 500")
+    );
+
+    unlogged.add((100, 200), &stats(100, 90, 2), Duration::from_millis(7));
+    unlogged.target = 510;
+    assert_eq!(unlogged.line(at(599)), None);
+    unlogged.add((200, 250), &stats(50, 40, 3), Duration::from_millis(8));
+    unlogged.target = 520;
+    assert_eq!(
+        unlogged.line(at(600)).as_deref(),
+        Some("history pruning: versions 100..250 pruned, runs: 2 (150 transactions, 130 hash index rows, 5 epoch-change receipts kept), 15 ms of work; pruning may go up to version 520")
+    );
+
+    // Once told, it is not told again, however long it goes without pruning.
+    assert_eq!(unlogged.line(at(9_000)), None);
+}
