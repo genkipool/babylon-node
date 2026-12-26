@@ -1,0 +1,61 @@
+# Compilar el fork
+
+[English](build.md) · [Qué cambia este fork](../radixd-fork.es.md) · [Índice de la documentación (en inglés)](../README.md)
+
+Cómo compilar este nodo en Linux y darle el resultado a radixd. Aún no hay versiones publicadas del
+fork. El nodo tiene dos partes y hacen falta las dos: un programa de Java y una biblioteca de Rust.
+
+## Qué necesitas
+
+- **Java 17 (JDK).** Aquí Gradle falla con versiones más nuevas, como la 26. Si tu Java por defecto es
+  otro, pon en `JAVA_HOME` una instalación de Java 17.
+- **Rust, instalado con [rustup](https://rustup.rs).** La versión la elige
+  `core-rust/rust-toolchain.toml`, y rustup la descarga.
+- **Un compilador de C++, libclang, OpenSSL y pkg-config,** para la biblioteca de Rust. En Debian 12, el
+  `Dockerfile` instala `build-essential`, `libclang-dev`, `libssl-dev` y `pkg-config`.
+- `git` y `unzip`.
+
+La biblioteca necesita una glibc al menos tan nueva como la de la máquina que la compiló: compila en la
+máquina que va a ejecutar el nodo, o en un sistema más antiguo.
+
+## Compilar
+
+```sh
+git clone -b radixd-f2 https://github.com/genkipool/babylon-node && cd babylon-node
+SKIP_NATIVE_RUST_BUILD=TRUE ./gradlew clean build -x test
+(cd core-rust && cargo build --release)
+```
+
+Con `SKIP_NATIVE_RUST_BUILD=TRUE`, Gradle no compila también la biblioteca. Los resultados son:
+
+| Parte | Fichero |
+|---|---|
+| Programa de Java | `core/build/distributions/core-*.zip` |
+| Biblioteca de Rust | `core-rust/target/release/libcorerust.so` |
+
+Para ver un nombre de versión tuyo en la métrica `rn_native_library_info`, pon
+[`RADIXD_LIB_VERSION`](configuration.es.md#otros-ajustes) al ejecutar `cargo build`.
+
+## Juntar las dos partes
+
+El usuario que ejecuta el nodo debe poder leer la carpeta, así que no la dejes en tu carpeta personal:
+
+```sh
+DIST=/opt/radix-node
+unzip -q core/build/distributions/core-*.zip -d core/build/dist
+cp core-rust/target/release/libcorerust.so core/build/dist/core-*/
+sudo cp -r core/build/dist/core-* "$DIST"
+ls "$DIST/bin/core" "$DIST/libcorerust.so"
+```
+
+La última orden debe mostrar los dos ficheros. `/opt/radix-node` no debe existir antes.
+
+## Dárselo a radixd
+
+```sh
+sudo radix-cli init --network=stokenet --dist="$DIST"
+```
+
+`init` rechaza una carpeta a la que le falte `bin/core` o `libcorerust.so`. `init --version=VERSIÓN` no
+usa lo que has compilado: descarga la versión oficial. Del mismo modo, `radix-cli update apply` instala
+versiones oficiales, que sustituyen al fork hasta que lo vuelvas a compilar.
