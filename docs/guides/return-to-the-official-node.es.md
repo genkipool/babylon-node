@@ -9,8 +9,11 @@ Cómo cambiar este fork por el nodo oficial con la misma base de datos, y qué s
 Detén el nodo, cambia el programa y arráncalo con el mismo `db.location`.
 
 Si usas `RADIX_NODE_KEYSTORE_PASSWORD_FILE`, pon en su lugar `RADIX_NODE_KEYSTORE_PASSWORD` antes de
-arrancar el nodo oficial: no conoce el fichero y no podría abrir la clave. Con radixd, quita
-`keystore_password_file` de `[java]`. El nodo oficial no hace caso de los demás ajustes nuevos.
+arrancar el nodo oficial: no conoce el fichero y no podría abrir la clave. El nodo oficial no hace
+caso de los demás ajustes nuevos.
+
+Con radixd, quita `keystore_password_file` de `[java]` y pon `index.enabled = false`: el nodo oficial
+no puede alimentar el índice de radixd, así que su API compatible con el Gateway deja de funcionar.
 
 ## Qué pasa con la base de datos
 

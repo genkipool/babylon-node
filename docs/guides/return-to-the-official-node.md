@@ -9,8 +9,11 @@ How to change this fork for the official node on the same database, and what was
 Stop the node, change the program and start it with the same `db.location`.
 
 If you use `RADIX_NODE_KEYSTORE_PASSWORD_FILE`, set `RADIX_NODE_KEYSTORE_PASSWORD` instead before you
-start the official node: it does not know the file and could not open the key. With radixd, remove
-`keystore_password_file` from `[java]`. The official node ignores the other new settings.
+start the official node: it does not know the file and could not open the key. The official node
+ignores the other new settings.
+
+With radixd, remove `keystore_password_file` from `[java]` and set `index.enabled = false`: the
+official node cannot feed radixd's index, so its Gateway-compatible API stops.
 
 ## What happens to the database
 
