@@ -52,8 +52,11 @@ The last command must list both files. `/opt/radix-node` must not exist before.
 
 ## Give it to radixd
 
+From the folder where you [built radixd](https://github.com/genkipool/radix-babylon-node-rust#build-and-check):
+
 ```sh
-sudo radix-cli init --network=stokenet --dist="$DIST"
+DIST=/opt/radix-node
+sudo target/release/radixd init --network=stokenet --dist="$DIST"
 ```
 
 `init` refuses a folder without `bin/core` or `libcorerust.so`. `init --version=VERSION` does not use

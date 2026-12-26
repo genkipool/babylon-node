@@ -52,8 +52,11 @@ La última orden debe mostrar los dos ficheros. `/opt/radix-node` no debe existi
 
 ## Dárselo a radixd
 
+Desde la carpeta donde [compilaste radixd](https://github.com/genkipool/radix-babylon-node-rust/blob/main/README.es.md#compilación-y-comprobaciones):
+
 ```sh
-sudo radix-cli init --network=stokenet --dist="$DIST"
+DIST=/opt/radix-node
+sudo target/release/radixd init --network=stokenet --dist="$DIST"
 ```
 
 `init` rechaza una carpeta a la que le falte `bin/core` o `libcorerust.so`. `init --version=VERSIÓN` no
