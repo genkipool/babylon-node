@@ -1,0 +1,16 @@
+babylon-node, the fork radixd runs
+
+Español: NOTICE.es
+
+This is a modified version of babylon-node v1.4.0.0. It is licensed under the Radix License,
+Version 1.0 (see LICENSE). What it changes is in docs/radixd-fork.md.
+
+It contains code of:
+
+- babylon-node (Radix Publishing Limited), Radix License 1.0
+  https://github.com/radixdlt/babylon-node
+- babylon-rocksdb-tuning (linuxx5046), a patch to babylon-node v1.4.0.0. Most of its code is in
+  core-rust/state-manager/src/store/rocks_db.rs, with later changes: zstd compression, larger
+  blocks, a shared block cache and a bounded write-ahead log. Its repository states no licence of
+  its own
+  https://github.com/linuxx5046/babylon-rocksdb-tuning
