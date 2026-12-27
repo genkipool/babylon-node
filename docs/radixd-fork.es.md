@@ -30,7 +30,7 @@ En esta página, *el directorio de la base de datos* es la carpeta `state_manage
 
 | Cambio | Para qué | Activo de serie | Dónde |
 |---|---|---|---|
-| Ajustes de RocksDB: compresión zstd, bloques y ficheros más grandes, una sola caché compartida, un tope al registro de escritura (WAL) y 10 logs informativos de RocksDB como máximo | Una base de datos más pequeña, menos ficheros abiertos y una caché de tamaño conocido | Sí | `state-manager/store/rocks_db.rs` |
+| Ajustes de RocksDB: compresión zstd, bloques y ficheros más grandes, una caché compartida y otra pequeña para los recibos, un tope al registro de escritura (WAL) y 10 logs informativos de RocksDB como máximo | Una base de datos más pequeña, menos ficheros abiertos y una caché de tamaño conocido | Sí | `state-manager/store/rocks_db.rs` |
 | Los WAL que una versión antigua de este fork dejó en `wal/` vuelven al directorio de la base de datos | El nodo oficial solo aplica los que encuentra ahí | Sí; no hace nada si no hay `wal/` | `state-manager/store/rocks_db.rs` |
 | Ruta `/core/stream/ledger-transactions` en la Core API | Cada transacción con su recibo, que las pruebas firmadas del ledger cubren, en nodos sin el índice de ejecución local | Sí | `core-api/handlers/stream_ledger_transactions.rs` |
 | `410 Gone` para el historial que el nodo ha podado | Antes se respondía `500`, o un `400` que no hablaba de la poda | Sí | `core-api/errors.rs` |
@@ -65,6 +65,7 @@ de Java 17.
 |---|---|
 | `history_pruner_tests.rs` | El mínimo de épocas, los lotes atómicos, repetir un lote sin daño y que no se borre nada sin permiso |
 | `wal_relocation_tests` (en `rocks_db.rs`) | Que con la disposición oficial se lean las últimas escrituras de este fork |
+| `receipts_cache_tests` (en `rocks_db.rs`) | Que solo la tabla de recibos limita la memoria de sus índices; las tablas que lee la ejecución tienen los suyos siempre cargados |
 | `stream_ledger_transactions_tests.rs` | Los límites de página, la página siguiente, el historial podado y que un error de almacenamiento no se devuelva como una página corta |
 | Las de `stream_transactions.rs` | Que un nodo podado responda desde la primera versión que conserva |
 | Las de `protocol_state.rs` | Que lo recordado de una actualización de protocolo solo se use con la misma red y configuración |

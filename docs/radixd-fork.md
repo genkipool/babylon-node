@@ -29,7 +29,7 @@ On this page, *the database directory* is the `state_manager` folder inside the 
 
 | Change | Why | Active by default | Where |
 |---|---|---|---|
-| RocksDB settings: zstd compression, larger blocks and files, one shared cache, a cap on the write-ahead log, at most 10 RocksDB info logs | A smaller database, fewer open files and a cache of known size | Yes | `state-manager/store/rocks_db.rs` |
+| RocksDB settings: zstd compression, larger blocks and files, one shared cache and a small one for the receipts, a cap on the write-ahead log, at most 10 RocksDB info logs | A smaller database, fewer open files and a cache of known size | Yes | `state-manager/store/rocks_db.rs` |
 | Write-ahead logs left in `wal/` by an early version of this fork are moved back into the database directory | The official node only replays the logs it finds there | Yes; does nothing when there is no `wal/` | `state-manager/store/rocks_db.rs` |
 | Core API route `/core/stream/ledger-transactions` | Every transaction with its receipt, which the signed ledger proofs cover, on nodes without the local execution index | Yes | `core-api/handlers/stream_ledger_transactions.rs` |
 | `410 Gone` for history the node has pruned | The answer was a `500`, or a `400` that did not mention pruning | Yes | `core-api/errors.rs` |
@@ -63,6 +63,7 @@ Gradle needs Java 17 here: if your default Java is newer, set `JAVA_HOME` to a J
 |---|---|
 | `history_pruner_tests.rs` | The minimum of kept epochs, atomic batches, repeating a batch safely, and that nothing is deleted without permission |
 | `wal_relocation_tests` (in `rocks_db.rs`) | That the official layout reads the latest writes made by this fork |
+| `receipts_cache_tests` (in `rocks_db.rs`) | That only the receipts table limits the memory of its indexes; the tables that execution reads keep theirs loaded |
 | `stream_ledger_transactions_tests.rs` | Page limits, the next page, pruned history, and that a storage error is not returned as a short page |
 | Tests in `stream_transactions.rs` | That a pruned node answers from the first version it still has |
 | Tests in `protocol_state.rs` | That what is remembered of a protocol update is only used on the same network and configuration |

@@ -105,7 +105,32 @@ fn shared_block_cache() -> &'static Cache {
     })
 }
 
-fn tuned_cf_options(block_size_bytes: usize, target_file_bytes: Option<u64>) -> Options {
+/// Block cache of the receipts table alone, holding the index blocks of its files too; 0 keeps the
+/// table in the shared cache, with those indexes loaded outside it.
+///
+/// On mainnet the receipts' indexes take some 740 MiB of the 800 MiB of all the tables, and once
+/// loaded they stay for as long as their file is open. Executing, voting and committing only ever
+/// write this table: it is read when serving the history and once at start. So only its readers
+/// pay for an index block that has left the cache, and the tables that execution reads keep their
+/// indexes loaded, and the shared cache for themselves.
+fn receipts_block_cache() -> Option<Cache> {
+    let cache_bytes = env_mb_as_bytes("RADIXDLT_ROCKSDB_RECEIPTS_CACHE_SIZE_MB", 64);
+    (cache_bytes > 0).then(|| {
+        let mut cache_opts = LruCacheOptions::default();
+        cache_opts.set_capacity(cache_bytes as usize);
+        // One shard: RocksDB would cut a cache this small into pieces that an index block does
+        // not fit in, and read it from disk again for every row.
+        cache_opts.set_num_shard_bits(0);
+        Cache::new_lru_cache_opts(&cache_opts)
+    })
+}
+
+/// `own_cache`: a cache for this table alone, which then holds its index blocks as well.
+fn tuned_cf_options(
+    block_size_bytes: usize,
+    target_file_bytes: Option<u64>,
+    own_cache: Option<Cache>,
+) -> Options {
     let mut cf_opts = Options::default();
 
     // Larger SST files for the archival CFs: a mainnet ledger in 64 MiB targets measured 62 085
@@ -122,7 +147,13 @@ fn tuned_cf_options(block_size_bytes: usize, target_file_bytes: Option<u64>) -> 
 
     let mut block_opts = BlockBasedOptions::default();
     block_opts.set_block_size(block_size_bytes);
-    block_opts.set_block_cache(shared_block_cache());
+    match own_cache {
+        Some(cache) => {
+            block_opts.set_block_cache(&cache);
+            block_opts.set_cache_index_and_filter_blocks(true);
+        }
+        None => block_opts.set_block_cache(shared_block_cache()),
+    }
     cf_opts.set_block_based_table_factory(&block_opts);
 
     if let Ok(write_buffer_mb) = std::env::var("RADIXDLT_ROCKSDB_DB_WRITE_BUFFER_SIZE_MB") {
@@ -194,9 +225,12 @@ fn column_family_descriptors(names: &[&str]) -> Vec<ColumnFamilyDescriptor> {
             } else {
                 (DEFAULT_BLOCK_SIZE, None)
             };
+            let own_cache = (*cf == TransactionReceiptsCf::NAME)
+                .then(receipts_block_cache)
+                .flatten();
             ColumnFamilyDescriptor::new(
                 cf.to_string(),
-                tuned_cf_options(block_size, target_file_bytes),
+                tuned_cf_options(block_size, target_file_bytes, own_cache),
             )
         })
         .collect()
@@ -2482,5 +2516,43 @@ mod wal_relocation_tests {
             assert_eq!(db.get(b"version").unwrap().as_deref(), Some(&b"42"[..]));
         }
         assert_eq!(stock_reads(dir.path()).as_deref(), Some(&b"42"[..]));
+    }
+}
+
+#[cfg(test)]
+mod receipts_cache_tests {
+    use super::*;
+
+    /// Bytes of index blocks a table keeps outside any cache after all its rows are read.
+    fn index_bytes_outside_the_cache(db: &DB, name: &str) -> u64 {
+        let table = db.cf_handle(name).unwrap();
+        // Rows as large as a block, so that every row has its own index entry.
+        let row = vec![7u8; 64 * 1024];
+        for version in 0..2_000u64 {
+            db.put_cf(table, version.to_be_bytes(), &row).unwrap();
+        }
+        db.flush_cf(table).unwrap();
+        for version in 0..2_000u64 {
+            let read = db.get_cf(table, version.to_be_bytes()).unwrap();
+            assert_eq!(read.as_deref(), Some(&row[..]));
+        }
+        db.property_int_value_cf(table, "rocksdb.estimate-table-readers-mem")
+            .unwrap()
+            .unwrap()
+    }
+
+    /// The receipts' indexes count inside their cache; those of the tables that execution reads
+    /// stay loaded, so no proposal ever waits for one to come back from disk.
+    #[test]
+    fn only_the_receipts_keep_their_indexes_in_a_cache() {
+        let dir = tempfile::tempdir().unwrap();
+        let families = column_family_descriptors(&ALL_STATE_MANAGER_COLUMN_FAMILIES);
+        let db = DB::open_cf_descriptors(&tuned_db_options(), dir.path(), families).unwrap();
+        let receipts = index_bytes_outside_the_cache(&db, TransactionReceiptsCf::NAME);
+        assert!(receipts < 16 * 1024, "receipts: {receipts} bytes outside");
+        for name in [SubstatesCf::NAME, StateTreeNodesCf::NAME] {
+            let state = index_bytes_outside_the_cache(&db, name);
+            assert!(state > 32 * 1024, "{name}: only {state} bytes loaded");
+        }
     }
 }

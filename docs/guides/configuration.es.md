@@ -16,7 +16,8 @@ variable que se lee al compilar. Un número que no se puede leer cuenta como no 
 | Variable | Por defecto | Qué hace |
 |---|---|---|
 | `RADIXDLT_ROCKSDB_ALL_LEVEL_ZSTD` | activado | Comprime con zstd los ficheros nuevos. `0` deja la compresión por defecto de RocksDB |
-| `RADIXDLT_ROCKSDB_BLOCK_CACHE_SIZE_MB` | `2048` | Memoria de la caché que comparten todas las tablas, en MiB |
+| `RADIXDLT_ROCKSDB_BLOCK_CACHE_SIZE_MB` | `2048` | Memoria de la caché que comparten todas las tablas, en MiB. La de recibos tiene la suya |
+| `RADIXDLT_ROCKSDB_RECEIPTS_CACHE_SIZE_MB` | `64` | Caché solo para la tabla de recibos, en MiB, con los índices de sus ficheros dentro. `0` devuelve la tabla a la caché común, con sus índices cargados aparte: en mainnet, unos 740 MiB más cuando ya se ha leído la historia |
 | `RADIXDLT_ROCKSDB_LARGE_BLOCK_SIZE_KB` | `64` | Tamaño de bloque de las 22 tablas grandes, en KiB. Las otras cuatro usan 4 |
 | `RADIXDLT_ROCKSDB_TARGET_FILE_SIZE_MB` | `256` | Tamaño que se busca para los ficheros de las tablas grandes, en MiB. `0` deja el de RocksDB |
 | `RADIXDLT_ROCKSDB_MAX_TOTAL_WAL_SIZE_MB` | `1024` | Tamaño del WAL, en MiB, a partir del cual RocksDB vuelca sus tablas para acortarlo |

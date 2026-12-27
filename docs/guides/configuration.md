@@ -14,7 +14,8 @@ read when building. A number that cannot be read counts as not set.
 | Variable | Default | What it does |
 |---|---|---|
 | `RADIXDLT_ROCKSDB_ALL_LEVEL_ZSTD` | on | Compresses new files with zstd. `0` leaves RocksDB's default compression |
-| `RADIXDLT_ROCKSDB_BLOCK_CACHE_SIZE_MB` | `2048` | Memory for the cache that all tables share, in MiB |
+| `RADIXDLT_ROCKSDB_BLOCK_CACHE_SIZE_MB` | `2048` | Memory for the cache that all tables share, in MiB. The receipts table has its own |
+| `RADIXDLT_ROCKSDB_RECEIPTS_CACHE_SIZE_MB` | `64` | Cache of the receipts table alone, in MiB, with the indexes of its files inside. `0` puts the table back in the shared cache, with its indexes loaded outside it: some 740 MiB more on mainnet once the history has been read |
 | `RADIXDLT_ROCKSDB_LARGE_BLOCK_SIZE_KB` | `64` | Block size of the 22 large tables, in KiB. The other four use 4 |
 | `RADIXDLT_ROCKSDB_TARGET_FILE_SIZE_MB` | `256` | Target file size of the large tables, in MiB. `0` leaves RocksDB's default |
 | `RADIXDLT_ROCKSDB_MAX_TOTAL_WAL_SIZE_MB` | `1024` | Size of the write-ahead log, in MiB, past which RocksDB writes its tables out to shorten it |
