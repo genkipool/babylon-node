@@ -48,10 +48,11 @@ To see your own version name in the metric `rn_native_library_info`, set
 
 ### The same files as a release
 
-`docker/release/build.sh` builds the files of a release. It does not install or publish them. It needs an
-x86_64 machine with git and docker; Java and Rust are not needed. On a computer with 16
-processors, the Java program took one minute, and each library less than 13 with both being built at the
-same time. This example leaves the files in the folder `release-files`:
+`docker/release/build.sh` builds the files of a release. It does not install or publish them. To
+build, it needs an x86_64 machine with git and docker; it does not use the Java or the Rust of that
+machine. The script builds the three parts one after the other. On a computer with 16 processors, the Java
+program took one minute, and each library took less than 13. This example leaves the files in the folder
+`release-files`:
 
 ```sh
 docker/release/build.sh v1.4.0.0-radixd.0.3.0 release-files
@@ -72,13 +73,21 @@ files of a release come from this code. First go to the commit of the release, w
 git fetch origin --tags && git checkout --detach VERSION
 ```
 
-Then run `docker/release/build.sh` with that same version. Compare the `sha256sum` of your files, which the
-script writes, with those in `SHA256SUMS`, a file that each release has.
+Then run `docker/release/build.sh` with that same version. At the end of each part, the script
+shows the `sha256sum` of its file. Each release has a file called `SHA256SUMS`: the line with the same file
+name must show the same `sha256sum`.
 
 The library works on Ubuntu 22.04, Debian 12 and newer systems. To build only one part, write `java`,
 `x86_64` or `aarch64` at the end of the command.
 
 ## Put the two parts together
+
+The machine that runs the node needs Java 17, also when the files were built with docker. On Ubuntu 22.04
+and Debian 12:
+
+```sh
+sudo apt install openjdk-17-jre-headless
+```
 
 These commands put both parts in one folder, `/opt/radix-node`. Do not choose a folder in your home: the
 user that runs the node must be able to read it. The folder must not exist yet. If it does, the new build
@@ -94,7 +103,8 @@ ls "$DIST/bin/core" "$DIST/libcorerust.so"
 ```
 
 If you built the files with `docker/release/build.sh`, use these commands instead, with your version in
-`VERSION`:
+`VERSION`. If the node will run on an ARM machine, first copy the folder `release-files` to it, and run
+them there:
 
 ```sh
 DIST=/opt/radix-node

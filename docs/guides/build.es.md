@@ -48,10 +48,11 @@ Para ver un nombre de versión tuyo en la métrica `rn_native_library_info`, pon
 
 ### Los mismos ficheros que una versión publicada
 
-`docker/release/build.sh` compila los ficheros de una versión. No los instala ni los publica. Necesita una
-máquina x86_64 con git y docker; no hacen falta Java ni Rust. En un
-ordenador con 16 procesadores, el programa de Java tardó un minuto, y cada biblioteca menos de 13 minutos
-compilando las dos a la vez. Este ejemplo deja los ficheros en la carpeta `release-files`:
+`docker/release/build.sh` compila los ficheros de una versión. No los instala ni los publica. Para
+compilar necesita una máquina x86_64 con git y docker; no usa el Java ni el Rust de esa máquina. El guion
+compila las tres partes una detrás de otra. En un ordenador con 16 procesadores, el programa de Java tardó
+un minuto, y cada biblioteca, menos de 13 minutos. Este ejemplo deja los ficheros en la carpeta
+`release-files`:
 
 ```sh
 docker/release/build.sh v1.4.0.0-radixd.0.3.0 release-files
@@ -72,13 +73,21 @@ escribiéndola en lugar de `VERSIÓN`:
 git fetch origin --tags && git checkout --detach VERSIÓN
 ```
 
-Después ejecuta `docker/release/build.sh` con esa misma versión. Compara el `sha256sum` de tus ficheros, que
-escribe el guion, con los de `SHA256SUMS`, un fichero que acompaña a cada versión.
+Después ejecuta `docker/release/build.sh` con esa misma versión. Al acabar cada parte, el guion
+muestra el `sha256sum` de su fichero. Cada versión publicada lleva un fichero llamado `SHA256SUMS`: la
+línea con el mismo nombre de fichero debe mostrar el mismo `sha256sum`.
 
 La biblioteca funciona en Ubuntu 22.04, en Debian 12 y en sistemas más nuevos. Para compilar una sola
 parte, escribe `java`, `x86_64` o `aarch64` al final de la orden.
 
 ## Juntar las dos partes
+
+La máquina que ejecuta el nodo necesita Java 17, también si los ficheros se compilaron con docker. En
+Ubuntu 22.04 y Debian 12:
+
+```sh
+sudo apt install openjdk-17-jre-headless
+```
 
 Estas órdenes juntan las dos partes en una carpeta, `/opt/radix-node`. No elijas una que esté
 dentro de tu carpeta personal: el usuario que ejecuta el nodo debe poder leerla. La carpeta no debe
@@ -94,7 +103,8 @@ ls "$DIST/bin/core" "$DIST/libcorerust.so"
 ```
 
 Si compilaste los ficheros con `docker/release/build.sh`, usa estas órdenes en lugar de las anteriores, con
-tu versión en `VERSION`:
+tu versión en `VERSION`. Si el nodo va a funcionar en una máquina ARM, copia antes a ella la carpeta
+`release-files` y ejecútalas allí:
 
 ```sh
 DIST=/opt/radix-node
