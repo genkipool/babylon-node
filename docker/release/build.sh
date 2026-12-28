@@ -50,10 +50,14 @@ clean() {
         setsid -w docker rm -f "$container" >/dev/null 2>&1 || true
     fi
     rm -rf "$source" "$made"
+    trap - EXIT
 }
 trap clean EXIT
-trap 'exit 130' INT
-trap 'exit 143' TERM
+# Each one calls `clean` itself: if a second signal arrives before `clean` ignores them, it cleans again
+# instead of leaving it half done.
+trap 'clean; exit 129' HUP
+trap 'clean; exit 130' INT
+trap 'clean; exit 143' TERM
 git archive --format=tar --output="$source/source.tar" "$commit"
 chmod -R a+rX "$source"
 

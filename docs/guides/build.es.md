@@ -77,8 +77,10 @@ Después ejecuta `docker/release/build.sh` con esa misma versión. Al acabar cad
 muestra el `sha256sum` de su fichero. Cada versión publicada lleva un fichero llamado `SHA256SUMS`: la
 línea con el mismo nombre de fichero debe mostrar el mismo `sha256sum`.
 
-La biblioteca funciona en Ubuntu 22.04, en Debian 12 y en sistemas más nuevos. Para compilar una sola
-parte, escribe `java`, `x86_64` o `aarch64` al final de la orden.
+La biblioteca funciona en Ubuntu 22.04, en Debian 12 y en sistemas más nuevos. Hasta ahora, la biblioteca
+para ARM solo se ha cargado en un emulador, no en una máquina ARM, y radixd todavía no es compatible con ARM.
+
+Para compilar una sola parte, escribe `java`, `x86_64` o `aarch64` al final de la orden.
 
 ## Juntar las dos partes
 
@@ -106,8 +108,8 @@ Si el nodo va a funcionar en otra máquina, ejecuta las órdenes de arriba en la
 dos partes. Copia después la carpeta `/opt/radix-node` a la misma ruta en la máquina que ejecuta el nodo.
 
 Si compilaste los ficheros con `docker/release/build.sh`, usa estas órdenes en lugar de las anteriores, con
-tu versión en `VERSION`. Si el nodo va a funcionar en otra máquina, por ejemplo una ARM, copia antes la
-carpeta `release-files` a esa máquina y ejecuta allí las órdenes:
+tu versión en `VERSION`. Si el nodo va a funcionar en otra máquina, copia antes la carpeta `release-files` a
+esa máquina y ejecuta allí las órdenes:
 
 ```sh
 DIST=/opt/radix-node

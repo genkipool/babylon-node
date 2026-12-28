@@ -77,8 +77,10 @@ Then run `docker/release/build.sh` with that same version. At the end of each pa
 shows the `sha256sum` of its file. Each release has a file called `SHA256SUMS`: the line with the same file
 name must show the same `sha256sum`.
 
-The library works on Ubuntu 22.04, Debian 12 and newer systems. To build only one part, write `java`,
-`x86_64` or `aarch64` at the end of the command.
+The library works on Ubuntu 22.04, Debian 12 and newer systems. So far, the library for ARM has only been
+loaded in an emulator, not on an ARM machine, and radixd does not support ARM yet.
+
+To build only one part, write `java`, `x86_64` or `aarch64` at the end of the command.
 
 ## Put the two parts together
 
@@ -106,8 +108,8 @@ If the node will run on another machine, run the commands above on the machine w
 parts. Then copy the folder `/opt/radix-node` to the same path on the machine that runs the node.
 
 If you built the files with `docker/release/build.sh`, use these commands instead, with your version in
-`VERSION`. If the node will run on another machine, such as an ARM one, first copy the folder `release-files`
-to that machine and run the commands there:
+`VERSION`. If the node will run on another machine, first copy the folder `release-files` to that machine
+and run the commands there:
 
 ```sh
 DIST=/opt/radix-node
