@@ -12,7 +12,7 @@ oficial. Lo que hemos comprobado y no es un fallo está [al final](#comprobado-y
 | Fallo | Qué se ve | A quién afecta | En este fork |
 |---|---|---|---|
 | [N1](#n1-el-detector-de-fugas-de-memoria-falla-si-java-no-usa-el-recolector-de-basura-g1) | Un `NullPointerException` de `MemoryLeakDetector` en la salida de error del nodo en cada recolección de basura | Nodos cuyo Java no usa el recolector de basura G1, como los que tienen una sola CPU | Arreglado en `fcb7786e5b` |
-| [N2](#n2-corestreamtransactions-responde-500-para-algunas-actualizaciones-de-protocolo-antiguas) | `/core/stream/transactions` responde `500` para ciertas actualizaciones de protocolo | Nodos con el índice de ejecución local que registraron una actualización de protocolo mientras usaban la v1.2.0.x | Arreglado en `984477743e` y `87b677d979` |
+| [N2](#n2-corestreamtransactions-responde-500-para-algunas-actualizaciones-de-protocolo-antiguas) | `/core/stream/transactions` responde `500` para ciertas transacciones antiguas, sobre todo actualizaciones de protocolo | Nodos con el índice de ejecución local que registraron una actualización de protocolo mientras usaban la v1.2.0.x o, según el código, cualquier transacción mientras usaban la v1.2.0.1 o la v1.2.0.2 | Arreglado en `984477743e` y `87b677d979` |
 
 Los fallos del Gateway oficial están en el
 [repositorio de radixd](https://github.com/genkipool/radix-babylon-node-rust/blob/main/docs/OFFICIAL-ISSUES.es.md).
@@ -61,14 +61,14 @@ como `BootLoader(tipo)`; desde la v1.2.1, cada tipo de ajuste tiene un nombre pr
 registro cambió sin que cambiara su número de versión, así que un nodo posterior lee un registro antiguo
 como si fuera nuevo, no puede descodificarlo, falla y responde `500`.
 
-Según el código, la v1.2.0.1 y la v1.2.0.2 escribían además un parámetro de costes de más,
-`abort_when_loan_repaid`, en el registro de todas las transacciones. En un nodo que usó una de las dos,
-la petición falla para todas las transacciones registradas en ese tiempo, no solo para las
-actualizaciones de protocolo. No hemos visto ninguna base de datos con registros así. Esas dos versiones
-tienen etiqueta en el repositorio oficial, pero no están publicadas en GitHub Releases.
+Vimos este fallo en un nodo que usaba este fork antes del arreglo. El formato del índice de ejecución
+local es el del nodo oficial; este fork no lo había cambiado.
 
-Vimos el fallo en un nodo que usaba este fork antes del arreglo. El formato de ese registro es el del
-nodo oficial; este fork no lo había cambiado.
+Según el código, la v1.2.0.1 y la v1.2.0.2 escribían también un parámetro de costes más,
+`abort_when_loan_repaid`, en el registro de cada transacción. Por eso `/core/stream/transactions` falla
+para todas las transacciones que un nodo registró mientras usaba la v1.2.0.1 o la v1.2.0.2, no solo para
+las actualizaciones de protocolo. No hemos visto ninguna base de datos con registros así. Esas dos
+versiones tienen etiqueta en el repositorio oficial, pero no están publicadas en GitHub Releases.
 
 **Arreglo en este fork.** Cuando un registro no se puede descodificar con el formato actual, el nodo lo
 lee con los de la v1.2.0.x: el de la v1.2.0.3 y la v1.2.0.4, y el de la v1.2.0.1 y la v1.2.0.2. La base

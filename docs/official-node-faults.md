@@ -12,7 +12,7 @@ and is not a fault is [at the end](#checked-and-not-faults).
 | Fault | What you see | Who it affects | In this fork |
 |---|---|---|---|
 | [N1](#n1-the-memory-leak-detector-fails-unless-java-uses-the-g1-garbage-collector) | A `NullPointerException` from `MemoryLeakDetector` on the node's standard error at every garbage collection | Nodes whose Java does not use the G1 garbage collector, such as those with one CPU | Fixed in `fcb7786e5b` |
-| [N2](#n2-corestreamtransactions-answers-500-for-some-old-protocol-updates) | `/core/stream/transactions` answers `500` for certain protocol updates | Nodes with the local execution index that committed a protocol update while running v1.2.0.x | Fixed in `984477743e` and `87b677d979` |
+| [N2](#n2-corestreamtransactions-answers-500-for-some-old-protocol-updates) | `/core/stream/transactions` answers `500` for certain old transactions, above all protocol updates | Nodes with the local execution index that committed a protocol update while running v1.2.0.x or, according to the code, any transaction while running v1.2.0.1 or v1.2.0.2 | Fixed in `984477743e` and `87b677d979` |
 
 The faults of the official Gateway are in the
 [radixd repository](https://github.com/genkipool/radix-babylon-node-rust/blob/main/docs/OFFICIAL-ISSUES.md).
@@ -61,14 +61,14 @@ settings that the Radix Engine starts with. Version v1.2.0.x recorded such a cha
 changed, but its version number did not. A later node therefore reads an old record as if it were a new
 one, cannot decode it, fails and answers `500`.
 
-According to the code, v1.2.0.1 and v1.2.0.2 also wrote one costing parameter more,
-`abort_when_loan_repaid`, in the record of every transaction. On a node that ran either of them, the
-request fails for every transaction committed in that time, not only for protocol updates. We have not
-seen a database with such records. Those two versions have a tag in the official repository, but no
-release on GitHub.
+We saw this fault on a node running this fork before the fix. The format of the local execution index is
+the official node's; this fork had not changed it.
 
-We saw the fault on a node running this fork before the fix. The format of that record is the official
-node's; this fork had not changed it.
+According to the code, v1.2.0.1 and v1.2.0.2 also wrote one more costing parameter,
+`abort_when_loan_repaid`, in the record of every transaction. `/core/stream/transactions` therefore fails
+for every transaction that a node committed while running v1.2.0.1 or v1.2.0.2, not only for protocol
+updates. We have not seen a database with such records. Those two versions have a tag in the official
+repository, but no release on GitHub.
 
 **Fix in this fork.** When a record cannot be decoded in the current format, the node reads it in the
 formats of v1.2.0.x: that of v1.2.0.3 and v1.2.0.4, and that of v1.2.0.1 and v1.2.0.2. The database is
