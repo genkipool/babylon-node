@@ -46,6 +46,29 @@ resultados son:
 Para ver un nombre de versión tuyo en la métrica `rn_native_library_info`, pon
 [`RADIXD_LIB_VERSION`](configuration.es.md#otros-ajustes) al ejecutar `cargo build`.
 
+### Los mismos ficheros que una versión publicada
+
+`docker/release/build.sh` compila los ficheros de una versión, y nada más. Necesita una máquina x86_64
+con git y docker; no hacen falta Java ni Rust. Este ejemplo deja los ficheros en la carpeta
+`release-files`:
+
+```sh
+docker/release/build.sh v1.4.0.0-radixd.0.3.0 release-files
+```
+
+| Fichero | Qué lleva |
+|---|---|
+| `babylon-node-VERSIÓN.zip` | El programa de Java |
+| `babylon-node-rust-arch-linux-x86_64-release-VERSIÓN.zip` | La biblioteca, para x86_64 |
+| `babylon-node-rust-arch-linux-aarch64-release-VERSIÓN.zip` | La biblioteca, para ARM (aarch64) |
+
+Compila el *commit* en el que estás, sin los cambios que no hayas confirmado con `git commit`. El mismo
+*commit* con la misma versión da siempre los mismos ficheros, byte a byte. Así puedes comprobar que los
+ficheros de una versión publicada salen de este código: compílalos y compara su `sha256sum`.
+
+La biblioteca funciona en Ubuntu 22.04, en Debian 12 y en sistemas más nuevos. Para compilar una sola
+parte, escribe `java`, `x86_64` o `aarch64` al final de la orden.
+
 ## Juntar las dos partes
 
 Estas órdenes juntan las dos partes en una carpeta, `/opt/radix-node`. No elijas una que esté

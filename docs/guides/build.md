@@ -46,6 +46,29 @@ are:
 To see your own version name in the metric `rn_native_library_info`, set
 [`RADIXD_LIB_VERSION`](configuration.md#other-settings) when you run `cargo build`.
 
+### The same files as a release
+
+`docker/release/build.sh` builds the files of a release, and nothing else. It needs an x86_64 machine
+with git and docker; Java and Rust are not needed. This example leaves the files in the folder
+`release-files`:
+
+```sh
+docker/release/build.sh v1.4.0.0-radixd.0.3.0 release-files
+```
+
+| File | What it has |
+|---|---|
+| `babylon-node-VERSION.zip` | The Java program |
+| `babylon-node-rust-arch-linux-x86_64-release-VERSION.zip` | The library, for x86_64 |
+| `babylon-node-rust-arch-linux-aarch64-release-VERSION.zip` | The library, for ARM (aarch64) |
+
+It builds the commit you have checked out, without the changes that you have not committed. The same
+commit with the same version always gives the same files, byte for byte. So you can check that the files
+of a release come from this code: build them and compare their `sha256sum`.
+
+The library works on Ubuntu 22.04, Debian 12 and newer systems. To build only one part, write `java`,
+`x86_64` or `aarch64` at the end of the command.
+
 ## Put the two parts together
 
 These commands put both parts in one folder, `/opt/radix-node`. Do not choose a folder in your home: the

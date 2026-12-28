@@ -127,6 +127,15 @@ allprojects {
         dirMode = 0755
         eachFile { it.mode = (it.mode & 0100) ? 0755 : 0644 }
     }
+    // javac writes the subclasses of a sealed type in the order in which it reads them, and without
+    // this that is the order in which the disk lists the files, which is another one on each machine.
+    plugins.withType(JavaPlugin) {
+        sourceSets.configureEach { set ->
+            tasks.named(set.compileJavaTaskName) {
+                source = files({ set.java.files.sort() })
+            }
+        }
+    }
 
     dependencyLocking {
         // The gradle docs are here, but honestly quite rubbish:

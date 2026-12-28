@@ -1,0 +1,85 @@
+# Builds the files of a release of this fork and leaves them in a draft, which nobody but the
+# maintainers can see. Nothing here publishes: a person signs the draft and makes it public, and only
+# then does GitHub create the tag. Without `draft`, it only builds.
+name: release-draft
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version, for example v1.4.0.0-radixd.0.3.0"
+        required: true
+        type: string
+      draft:
+        description: "Create the draft release"
+        required: true
+        default: false
+        type: boolean
+
+permissions: {}
+
+concurrency:
+  group: release-draft
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    strategy:
+      matrix:
+        part: [java, x86_64, aarch64]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # No cache on purpose: a release is built from nothing but the commit and pinned downloads.
+      - name: Build
+        env:
+          VERSION: ${{ inputs.version }}
+          PART: ${{ matrix.part }}
+        run: docker/release/build.sh "$VERSION" dist "$PART"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-${{ matrix.part }}
+          path: dist/*.zip
+          if-no-files-found: error
+          retention-days: 7
+
+  draft:
+    needs: build
+    if: inputs.draft
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write # create the draft
+      id-token: write # sign the attestations
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: release-*
+          path: dist
+          merge-multiple: true
+      - name: Checksums
+        working-directory: dist
+        run: |
+          [ "$(find . -name '*.zip' | wc -l)" = 3 ]
+          sha256sum -- *.zip >SHA256SUMS
+          cat SHA256SUMS
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            dist/*.zip
+            dist/SHA256SUMS
+      # `gh release create` refuses a version that already has a release, and `--draft` creates no tag.
+      - name: Create the draft
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          gh release create "$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --draft --prerelease --title "$VERSION" --notes "Draft: not signed yet." \
+            -- *.zip SHA256SUMS
