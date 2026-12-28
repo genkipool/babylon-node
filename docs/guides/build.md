@@ -96,7 +96,7 @@ its `environment_file` names.
 If the node ran an official release until now, look for `enabled = false` under `[index]`, in the same
 file as `dist_dir`. `init --version` writes it, because an official release cannot fill radixd's index.
 Change it to `enabled = true`: with the index off, radixd does not serve its API.
-The API answers with an error until the index is filled for the first time.
+After the restart, the API answers with an error until the index is filled for the first time.
 
 Then restart the node:
 
@@ -112,5 +112,5 @@ places and restart the node again; if it is an official release, also change `en
 
 `radix-cli update apply` also replaces the fork, but with an official release. It writes the folder of
 that release in the two files of one node only, and it does not change `enabled`. Set `enabled = false`
-under `[index]` yourself, adding both lines if they are not there, and restart the node: with the index
-on, the API keeps answering, but with old data.
+under `[index]` yourself, in the same file as `dist_dir`, adding both lines if they are not there, and
+restart the node: with the index on, the API keeps answering, but with old data.

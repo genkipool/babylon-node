@@ -96,7 +96,7 @@ fichero que indica su `environment_file`.
 Si el nodo usaba hasta ahora una versión oficial, busca `enabled = false` en `[index]`, en el mismo
 fichero que `dist_dir`. Lo escribe `init --version`, porque una versión oficial no puede llenar el
 índice de radixd. Cámbialo a `enabled = true`: con el índice desactivado, radixd no ofrece su API.
-La API responde con un error hasta que el índice se llena por primera vez.
+Después de reiniciar, la API responde con un error hasta que el índice se llena por primera vez.
 
 Después, reinicia el nodo:
 
@@ -113,5 +113,5 @@ carpeta en los mismos sitios y reinicia otra vez el nodo; si es una versión ofi
 
 `radix-cli update apply` también sustituye el fork, pero por una versión oficial. Escribe la carpeta de
 esa versión en los dos ficheros de un solo nodo, y no cambia `enabled`. Pon tú `enabled = false` en
-`[index]`, añadiendo las dos líneas si no están, y reinicia el nodo: con el índice activado, la API sigue
-respondiendo, pero con datos antiguos.
+`[index]`, en el mismo fichero que `dist_dir`, añadiendo las dos líneas si no están, y reinicia el nodo:
+con el índice activado, la API sigue respondiendo, pero con datos antiguos.
