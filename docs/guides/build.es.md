@@ -87,15 +87,26 @@ sitios:
 | El que indica `environment_file` en `radixd.toml`; `init` lo pone en `/srv/radixd/environment` | `-Djava.library.path=`: la carpeta con la biblioteca de Rust |
 
 Cambia los dos. Si cambias solo uno, el nodo arranca sin ningún aviso, con el programa de Java de una
-compilación y la biblioteca de la otra. Después, reinicia el nodo:
+compilación y la biblioteca de la otra.
+
+Si la máquina tiene un segundo nodo, sus ajustes están en `/etc/radixd/validator.toml` o en
+`/etc/radixd/full.toml`. Cambia también `dist_dir` en ese fichero, y `-Djava.library.path=` en el
+fichero que indica su `environment_file`.
+
+Si el nodo usaba hasta ahora una versión oficial, busca `enabled = false` en `[index]`, en el mismo
+fichero que `dist_dir`. Lo escribe `init --version`, porque una versión oficial no puede llenar el
+índice de radixd. Cámbialo a `enabled = true`: con el índice desactivado, radixd no ofrece su API.
+
+Después, reinicia el nodo:
 
 ```sh
 sudo radix-cli systemd restart
 ```
 
-Si la máquina tiene un segundo nodo, sus ajustes están en `/etc/radixd/validator.toml` o en
-`/etc/radixd/full.toml`: cambia también los dos sitios de ese nodo.
+Con dos nodos, esta orden reinicia el que está funcionando. El otro usará la compilación nueva la próxima
+vez que lo arranques.
 
-La carpeta de la compilación anterior se queda donde estaba: para volver a usarla, escribe esa
-carpeta en los mismos dos sitios y reinicia otra vez el nodo. `radix-cli update apply` también cambia esos dos sitios, pero
-para poner una versión oficial, que sustituye al fork.
+La carpeta de la compilación anterior se queda donde estaba. Para volver a esa compilación, escribe su
+carpeta en los mismos sitios y reinicia otra vez el nodo; si es una versión oficial, pon también
+`enabled` otra vez en `false`. `radix-cli update apply` también cambia esos sitios, pero para poner una
+versión oficial, que sustituye al fork.

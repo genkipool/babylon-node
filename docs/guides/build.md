@@ -87,15 +87,25 @@ places:
 | The one that `environment_file` names in `radixd.toml`; `init` puts it in `/srv/radixd/environment` | `-Djava.library.path=`: the folder with the Rust library |
 
 Change both. With only one changed, the node starts without any warning, with the Java program of one
-build and the library of the other. Then restart the node:
+build and the library of the other.
+
+If the machine has a second node, its settings are in `/etc/radixd/validator.toml` or
+`/etc/radixd/full.toml`. Change `dist_dir` in that file too, and `-Djava.library.path=` in the file that
+its `environment_file` names.
+
+If the node ran an official release until now, look for `enabled = false` under `[index]`, in the same
+file as `dist_dir`. `init --version` writes it, because an official release cannot fill radixd's index.
+Change it to `enabled = true`: with the index off, radixd does not serve its API.
+
+Then restart the node:
 
 ```sh
 sudo radix-cli systemd restart
 ```
 
-If the machine has a second node, its settings are in `/etc/radixd/validator.toml` or
-`/etc/radixd/full.toml`: change the two places for that node too.
+With two nodes, this command restarts the one that is running. The other one uses the new build the next
+time you start it.
 
-The folder of the old build stays where it was: to go back to that build, write its folder in the
-same two places and restart the node again. `radix-cli update apply` changes those two places too, but to an official
-release, which replaces the fork.
+The folder of the old build stays where it was. To go back to that build, write its folder in the same
+places and restart the node again; if it is an official release, also change `enabled` back to `false`.
+`radix-cli update apply` changes those places too, but to an official release, which replaces the fork.
