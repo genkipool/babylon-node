@@ -5,11 +5,13 @@
 This branch is the official Radix Babylon node, `v1.4.0.0`, with the additions that
 [radixd](https://github.com/genkipool/radix-babylon-node-rust) needs from the node it runs.
 Consensus, the engine and the peer-to-peer protocol are the official ones. The node can also run
-without radixd: this page says what is different then, and the guides how to use it.
+without radixd. This page lists what is different from the official node, and the guides explain how to
+use the fork.
 
 | Your question | Where |
 |---|---|
 | What is different from the official node? | [Changes](#changes) |
+| Which faults of the official node does it fix? | [Faults found in the official node](official-node-faults.md) |
 | How do I build it? | [Build the fork](guides/build.md) |
 | Can I go back to the official node? | [Go back to the official node](guides/return-to-the-official-node.md) |
 | Which settings are new? | [Settings of the fork](guides/configuration.md) |
@@ -34,12 +36,12 @@ On this page, *the database directory* is the `state_manager` folder inside the 
 | Core API route `/core/stream/ledger-transactions` | Every transaction with its receipt, which the signed ledger proofs cover, on nodes without the local execution index | Yes | `core-api/handlers/stream_ledger_transactions.rs` |
 | `410 Gone` for history the node has pruned | The answer was a `500`, or a `400` that did not mention pruning | Yes | `core-api/errors.rs` |
 | A sync request from a peer for pruned history is refused at once | The node read a batch of proofs before finding it had nothing to serve | Yes | `state-manager/store/rocks_db.rs` |
-| Rows of the local execution index written by v1.2.0.x are read | With them, `/core/stream/transactions` answered `500` for the protocol updates that such a node committed: the engine changed how it stores them in v1.2.1 | Yes | `state-manager/store/local_execution_codec.rs` |
-| History pruning | Room on disk | **No** | `state-manager/store/history_pruner.rs` |
+| Rows of the local execution index written by v1.2.0.x are read | `/core/stream/transactions` answered `500` for the protocol updates that a node committed while running v1.2.0.x ([fault N2](official-node-faults.md#n2-corestreamtransactions-answers-500-for-some-old-protocol-updates)) | Yes | `state-manager/store/local_execution_codec.rs` |
+| Old transactions can be deleted, keeping the latest epochs ([Delete old history](guides/prune-history.md)) | The database takes less room on disk | **No** | `state-manager/store/history_pruner.rs` |
 | Validated protocol updates are remembered, and the rest are evaluated in parallel | A faster start with the same result | Yes | `state-manager/protocol/protocol_state.rs` |
 | The external check of the configured public IP runs in the background | Start-up waited for external services | Yes | `p2p/hostip/StandardHostIp.java` |
-| The keystore password can come from a file | It does not have to be in the process environment | **No** | `keys/Keys.java` |
-| The memory leak detector no longer fails with garbage collectors other than G1 | It failed on every collection; with one it does not know, it now does nothing | Yes | `utils/MemoryLeakDetector.java` |
+| The keystore password can come from a file | The password does not have to be in the process environment | **No** | `keys/Keys.java` |
+| The memory leak detector no longer fails with garbage collectors other than G1 | It failed on every collection ([fault N1](official-node-faults.md#n1-the-memory-leak-detector-fails-unless-java-uses-the-g1-garbage-collector)) | Yes | `utils/MemoryLeakDetector.java` |
 | The metric `rn_native_library_info` and start-up times in the log | To tell which build is running and where the start spends its time | Yes | `state-manager/metrics.rs`, `state-manager/state_manager.rs` |
 
 Two command-line tools for developers are in `core-rust/state-manager/examples/`:

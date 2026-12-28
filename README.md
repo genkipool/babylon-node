@@ -3,7 +3,9 @@
 > **This is a fork.** It is the official node `v1.4.0.0` with the additions that
 > [radixd](https://github.com/genkipool/radix-babylon-node-rust) uses. See
 > [what this fork changes](docs/radixd-fork.md) ([en español](docs/radixd-fork.es.md)), with guides
-> to build it, set it up and go back to the official node. The rest of this page is the official one.
+> to build it, set it up and go back to the official node, and the
+> [faults found in the official node](docs/official-node-faults.md)
+> ([en español](docs/official-node-faults.es.md)) with their fixes. The rest of this page is the official one.
 
 This is the repository for the RadixDLT node, for the Babylon release and beyond.
 

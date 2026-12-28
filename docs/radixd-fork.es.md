@@ -4,12 +4,13 @@
 
 Esta rama es el nodo oficial de Radix Babylon, `v1.4.0.0`, con lo que
 [radixd](https://github.com/genkipool/radix-babylon-node-rust) necesita del nodo que ejecuta. El
-consenso, el motor y el protocolo entre nodos son los oficiales. El nodo también funciona sin radixd:
-esta página cuenta en qué se diferencia entonces, y las guías, cómo se usa.
+consenso, el motor y el protocolo entre nodos son los oficiales. El nodo también funciona sin radixd.
+Esta página cuenta en qué se diferencia del nodo oficial, y las guías, cómo se usa el fork.
 
 | Tu pregunta | Dónde |
 |---|---|
 | ¿En qué se diferencia del nodo oficial? | [Cambios](#cambios) |
+| ¿Qué fallos del nodo oficial arregla? | [Fallos encontrados en el nodo oficial](official-node-faults.es.md) |
 | ¿Cómo lo compilo? | [Compilar el fork](guides/build.es.md) |
 | ¿Puedo volver al nodo oficial? | [Volver al nodo oficial](guides/return-to-the-official-node.es.md) |
 | ¿Qué ajustes nuevos hay? | [Ajustes del fork](guides/configuration.es.md) |
@@ -35,12 +36,12 @@ En esta página, *el directorio de la base de datos* es la carpeta `state_manage
 | Ruta `/core/stream/ledger-transactions` en la Core API | Cada transacción con su recibo, que las pruebas firmadas del ledger cubren, en nodos sin el índice de ejecución local | Sí | `core-api/handlers/stream_ledger_transactions.rs` |
 | `410 Gone` para el historial que el nodo ha podado | Antes se respondía `500`, o un `400` que no hablaba de la poda | Sí | `core-api/errors.rs` |
 | Si otro nodo pide sincronizar historial podado, se le rechaza al momento | El nodo leía un lote de pruebas antes de ver que no tenía nada que servir | Sí | `state-manager/store/rocks_db.rs` |
-| Se leen las filas del índice de ejecuciones locales que escribió la v1.2.0.x | Con ellas, `/core/stream/transactions` respondía `500` para las actualizaciones de protocolo que ese nodo registró: el motor cambió en la v1.2.1 la forma de guardarlas | Sí | `state-manager/store/local_execution_codec.rs` |
-| Poda del historial | Espacio en disco | **No** | `state-manager/store/history_pruner.rs` |
+| Se leen las filas del índice de ejecución local que escribió la v1.2.0.x | `/core/stream/transactions` respondía `500` para las actualizaciones de protocolo que un nodo registró mientras usaba la v1.2.0.x ([fallo N2](official-node-faults.es.md#n2-corestreamtransactions-responde-500-para-algunas-actualizaciones-de-protocolo-antiguas)) | Sí | `state-manager/store/local_execution_codec.rs` |
+| Se pueden borrar las transacciones antiguas y conservar las últimas épocas ([Borrar el historial antiguo](guides/prune-history.es.md)) | La base de datos ocupa menos disco | **No** | `state-manager/store/history_pruner.rs` |
 | Las actualizaciones de protocolo ya validadas se recuerdan, y el resto se evalúan en paralelo | Un arranque más rápido con el mismo resultado | Sí | `state-manager/protocol/protocol_state.rs` |
 | La comprobación externa de la IP pública configurada se hace en segundo plano | El arranque esperaba a servicios externos | Sí | `p2p/hostip/StandardHostIp.java` |
-| La contraseña del almacén de claves puede venir de un fichero | No hace falta que esté en el entorno del proceso | **No** | `keys/Keys.java` |
-| El detector de fugas de memoria ya no falla con recolectores de basura distintos de G1 | Fallaba en cada recolección; ahora, con uno que no conoce, no hace nada | Sí | `utils/MemoryLeakDetector.java` |
+| La contraseña del almacén de claves puede venir de un fichero | No hace falta que la contraseña esté en el entorno del proceso | **No** | `keys/Keys.java` |
+| El detector de fugas de memoria ya no falla con recolectores de basura distintos de G1 | Fallaba en cada recolección ([fallo N1](official-node-faults.es.md#n1-el-detector-de-fugas-de-memoria-falla-si-java-no-usa-el-recolector-de-basura-g1)) | Sí | `utils/MemoryLeakDetector.java` |
 | La métrica `rn_native_library_info` y los tiempos de arranque en el log | Saber qué compilación se ejecuta y en qué se va el arranque | Sí | `state-manager/metrics.rs`, `state-manager/state_manager.rs` |
 
 En `core-rust/state-manager/examples/` hay dos herramientas de línea de comandos para desarrollo:
@@ -64,14 +65,14 @@ de Java 17.
 
 | Prueba | Qué protege |
 |---|---|
-| `history_pruner_tests.rs` | El mínimo de épocas, los lotes atómicos, repetir un lote sin daño y que no se borre nada sin permiso |
+| `history_pruner_tests.rs` | El mínimo de épocas que se conservan, los lotes atómicos, repetir un lote sin daño y que no se borre nada sin permiso |
 | `wal_relocation_tests` (en `rocks_db.rs`) | Que con la disposición oficial se lean las últimas escrituras de este fork |
 | `receipts_cache_tests` (en `rocks_db.rs`) | Que solo la tabla de recibos limita la memoria de sus índices; las tablas que lee la ejecución tienen los suyos siempre cargados |
 | `stream_ledger_transactions_tests.rs` | Los límites de página, la página siguiente, el historial podado y que un error de almacenamiento no se devuelva como una página corta |
 | `local_execution_codec_tests.rs` | Que se leen tres filas que escribió un nodo de mainnet con la v1.2.0.x, y que una dañada se sigue rechazando |
 | Las de `stream_transactions.rs` | Que un nodo podado responda desde la primera versión que conserva |
 | Las de `protocol_state.rs` | Que lo recordado de una actualización de protocolo solo se use con la misma red y configuración |
-| `KeysPasswordTest`, `MemoryLeakDetectorTest` | El fichero de la contraseña, y la zona de generación antigua de los recolectores G1 y serie |
+| `KeysPasswordTest`, `MemoryLeakDetectorTest` | El fichero de la contraseña, y la generación vieja de los recolectores G1 y serie |
 
 ### Pasar a una versión oficial nueva
 
@@ -84,4 +85,4 @@ de Java 17.
 5. Si ha cambiado la forma de evaluar las actualizaciones de protocolo, cambia `READINESS_CACHE_FORMAT`,
    para que no se use lo recordado antes.
 6. Pasa las comprobaciones de arriba, arranca el nodo con una copia de una base de datos y comprueba
-   páginas como en [Leer el ledger de un nodo](guides/read-the-ledger.es.md).
+   páginas de la ruta nueva como en [Leer el ledger de un nodo](guides/read-the-ledger.es.md).
