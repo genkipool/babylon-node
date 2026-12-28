@@ -34,7 +34,21 @@ cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 commit=$(git rev-parse HEAD)
 source=$(mktemp -d)
 made=
-trap 'rm -rf "$source" "$made"' EXIT
+client=
+container=radixd-release-$$
+# The client goes first: while it still downloads the image there is no container to remove, and it would
+# start one later.
+clean() {
+    if [ -n "$client" ]; then
+        kill -KILL "$client" 2>/dev/null || true
+        wait "$client" 2>/dev/null || true
+        docker rm -f "$container" >/dev/null 2>&1 || true
+    fi
+    rm -rf "$source" "$made"
+}
+trap clean EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 git archive --format=tar --output="$source/source.tar" "$commit"
 chmod -R a+rX "$source"
 
@@ -44,10 +58,15 @@ for part; do
     # Each part writes in a folder of its own, and only its file, once finished, goes to FOLDER: no
     # part can write the file of another.
     made=$(mktemp -d "$out/.part.XXXXXX")
-    docker run --rm --platform linux/amd64 \
+    # In the background, because the container ignores Ctrl-C: this way it ends `wait` at once, and `clean`
+    # removes the container.
+    docker run --rm --name "$container" --platform linux/amd64 \
         -e PART="$part" -e FILE="$file" -e VERSION="$version" -e COMMIT="$commit" \
         -e OWNER="$(id -u):$(id -g)" -v "$source:/source:ro" -v "$made:/out" \
-        "$image" bash -c 'mkdir /work && tar -xf /source/source.tar -C /work && exec bash /work/docker/release/inside.sh'
+        "$image" bash -c 'mkdir /work && tar -xf /source/source.tar -C /work && exec bash /work/docker/release/inside.sh' &
+    client=$!
+    wait "$client"
+    client=
     mv "$made/$file" "$out/$file"
     rm -rf "$made"
     (cd "$out" && sha256sum "$file")
