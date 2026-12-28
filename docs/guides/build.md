@@ -26,7 +26,17 @@ SKIP_NATIVE_RUST_BUILD=TRUE ./gradlew clean build -x test
 (cd core-rust && cargo build --release)
 ```
 
-`SKIP_NATIVE_RUST_BUILD=TRUE` keeps Gradle from building the library too. The results are:
+If you already have a copy of the repository, `git pull` keeps you on the branch you had. Go to the
+newest one with these commands, and then run the last two of the block above:
+
+```sh
+git fetch origin
+git remote set-head origin --auto
+git checkout --detach origin/HEAD
+```
+
+With `SKIP_NATIVE_RUST_BUILD=TRUE`, Gradle does not build the library: the next command does. The results
+are:
 
 | Part | File |
 |---|---|
@@ -38,7 +48,10 @@ To see your own version name in the metric `rn_native_library_info`, set
 
 ## Put the two parts together
 
-The user that runs the node must be able to read the folder, so do not leave it in your home:
+These commands put both parts in one folder, `/opt/radix-node`. Do not choose a folder in your home: the
+user that runs the node must be able to read it. The folder must not exist yet. If it does, the new build
+ends up in a folder inside it and `ls` lists the files of the old one; to install another build, write
+another folder in `DIST`.
 
 ```sh
 DIST=/opt/radix-node
@@ -48,11 +61,12 @@ sudo cp -r core/build/dist/core-* "$DIST"
 ls "$DIST/bin/core" "$DIST/libcorerust.so"
 ```
 
-The last command must list both files. `/opt/radix-node` must not exist before.
+The last command must list both files.
 
 ## Give it to radixd
 
-From the folder where you [built radixd](https://github.com/genkipool/radix-babylon-node-rust#build-and-check):
+From the folder where you [built radixd](https://github.com/genkipool/radix-babylon-node-rust#build-and-check),
+with the same `DIST`:
 
 ```sh
 DIST=/opt/radix-node

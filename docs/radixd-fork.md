@@ -19,9 +19,9 @@ use the fork.
 | How do I read the ledger from the new route? | [Read the ledger from a node](guides/read-the-ledger.md) |
 | How do I check a change, or move to a new official release? | [Maintaining the fork](#maintaining-the-fork) |
 
-**Branches.** Build the default branch of the repository, `radixd-f3`. Each phase of radixd's development
-has a branch of its own, and each branch contains the ones before it: `radixd-f1` and `radixd-f2` are kept
-because older pages link to them.
+**Branches.** Build the default branch of the repository, which is always the newest. Each phase of
+radixd's development has a branch of its own (`radixd-f1`, `radixd-f2` and so on), and each branch
+contains all the earlier ones. The earlier branches are kept because older pages link to them.
 
 ## Changes
 
@@ -69,7 +69,7 @@ Gradle needs Java 17 here: if your default Java is newer, set `JAVA_HOME` to a J
 | `wal_relocation_tests` (in `rocks_db.rs`) | That the official layout reads the latest writes made by this fork |
 | `receipts_cache_tests` (in `rocks_db.rs`) | That only the receipts table limits the memory of its indexes; the tables that execution reads keep theirs loaded |
 | `stream_ledger_transactions_tests.rs` | Page limits, the next page, pruned history, and that a storage error is not returned as a short page |
-| `local_execution_codec_tests.rs` | That three rows a mainnet node wrote with v1.2.0.x are read, and that a damaged one is still refused |
+| `local_execution_codec_tests.rs` | That three rows a mainnet node wrote with v1.2.0.x are read, that no field is lost in either of the two old formats, and that a damaged row is still refused |
 | Tests in `stream_transactions.rs` | That a pruned node answers from the first version it still has |
 | Tests in `protocol_state.rs` | That what is remembered of a protocol update is only used on the same network and configuration |
 | `KeysPasswordTest`, `MemoryLeakDetectorTest` | The password file, and the old-generation pool of the G1 and serial collectors |

@@ -26,7 +26,17 @@ SKIP_NATIVE_RUST_BUILD=TRUE ./gradlew clean build -x test
 (cd core-rust && cargo build --release)
 ```
 
-Con `SKIP_NATIVE_RUST_BUILD=TRUE`, Gradle no compila también la biblioteca. Los resultados son:
+Si ya tienes una copia del repositorio, `git pull` te deja en la rama que tenías. Pasa a la más nueva
+con estas órdenes y ejecuta después las dos últimas del bloque de arriba:
+
+```sh
+git fetch origin
+git remote set-head origin --auto
+git checkout --detach origin/HEAD
+```
+
+Con `SKIP_NATIVE_RUST_BUILD=TRUE`, Gradle no compila la biblioteca: lo hace la orden siguiente. Los
+resultados son:
 
 | Parte | Fichero |
 |---|---|
@@ -38,7 +48,10 @@ Para ver un nombre de versión tuyo en la métrica `rn_native_library_info`, pon
 
 ## Juntar las dos partes
 
-El usuario que ejecuta el nodo debe poder leer la carpeta, así que no la dejes en tu carpeta personal:
+Estas órdenes juntan las dos partes en una carpeta, `/opt/radix-node`. No elijas una de tu carpeta
+personal: el usuario que ejecuta el nodo debe poder leerla. La carpeta no debe existir todavía. Si
+existe, lo nuevo acaba en una carpeta dentro de ella y `ls` muestra los ficheros de la compilación
+anterior; para instalar otra compilación, pon otra carpeta en `DIST`.
 
 ```sh
 DIST=/opt/radix-node
@@ -48,11 +61,12 @@ sudo cp -r core/build/dist/core-* "$DIST"
 ls "$DIST/bin/core" "$DIST/libcorerust.so"
 ```
 
-La última orden debe mostrar los dos ficheros. `/opt/radix-node` no debe existir antes.
+La última orden debe mostrar los dos ficheros.
 
 ## Dárselo a radixd
 
-Desde la carpeta donde [compilaste radixd](https://github.com/genkipool/radix-babylon-node-rust/blob/main/README.es.md#compilación-y-comprobaciones):
+Desde la carpeta donde [compilaste radixd](https://github.com/genkipool/radix-babylon-node-rust/blob/main/README.es.md#compilación-y-comprobaciones),
+con el mismo `DIST`:
 
 ```sh
 DIST=/opt/radix-node

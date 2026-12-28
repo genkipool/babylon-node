@@ -12,7 +12,7 @@ oficial. Lo que hemos comprobado y no es un fallo está [al final](#comprobado-y
 | Fallo | Qué se ve | A quién afecta | En este fork |
 |---|---|---|---|
 | [N1](#n1-el-detector-de-fugas-de-memoria-falla-si-java-no-usa-el-recolector-de-basura-g1) | Un `NullPointerException` de `MemoryLeakDetector` en la salida de error del nodo en cada recolección de basura | Nodos cuyo Java no usa el recolector de basura G1, como los que tienen una sola CPU | Arreglado en `fcb7786e5b` |
-| [N2](#n2-corestreamtransactions-responde-500-para-algunas-actualizaciones-de-protocolo-antiguas) | `/core/stream/transactions` responde `500` para ciertas actualizaciones de protocolo | Nodos con el índice de ejecución local que registraron una actualización de protocolo mientras usaban la v1.2.0.x | Arreglado en `984477743e` |
+| [N2](#n2-corestreamtransactions-responde-500-para-algunas-actualizaciones-de-protocolo-antiguas) | `/core/stream/transactions` responde `500` para ciertas actualizaciones de protocolo | Nodos con el índice de ejecución local que registraron una actualización de protocolo mientras usaban la v1.2.0.x | Arreglado en `984477743e` y `87b677d979` |
 
 Los fallos del Gateway oficial están en el
 [repositorio de radixd](https://github.com/genkipool/radix-babylon-node-rust/blob/main/docs/OFFICIAL-ISSUES.es.md).
@@ -61,13 +61,21 @@ como `BootLoader(tipo)`; desde la v1.2.1, cada tipo de ajuste tiene un nombre pr
 registro cambió sin que cambiara su número de versión, así que un nodo posterior lee un registro antiguo
 como si fuera nuevo, no puede descodificarlo, falla y responde `500`.
 
+Según el código, la v1.2.0.1 y la v1.2.0.2 escribían además un parámetro de costes de más,
+`abort_when_loan_repaid`, en el registro de todas las transacciones. En un nodo que usó una de las dos,
+la petición falla para todas las transacciones registradas en ese tiempo, no solo para las
+actualizaciones de protocolo. No hemos visto ninguna base de datos con registros así. Esas dos versiones
+tienen etiqueta en el repositorio oficial, pero no están publicadas en GitHub Releases.
+
 Vimos el fallo en un nodo que usaba este fork antes del arreglo. El formato de ese registro es el del
 nodo oficial; este fork no lo había cambiado.
 
 **Arreglo en este fork.** Cuando un registro no se puede descodificar con el formato actual, el nodo lo
-lee con el formato de la v1.2.0.x. La base de datos no se reescribe. El código está en
+lee con los de la v1.2.0.x: el de la v1.2.0.3 y la v1.2.0.4, y el de la v1.2.0.1 y la v1.2.0.2. La base
+de datos no se reescribe. El código está en
 `core-rust/state-manager/src/store/local_execution_codec.rs`. Sus pruebas usan los registros de esas
-tres transacciones, y el nodo de mainnet ya responde `200` para las tres.
+tres transacciones, y el nodo de mainnet ya responde `200` para las tres. Para la v1.2.0.1 y la v1.2.0.2,
+las pruebas usan esos mismos registros con el parámetro de más añadido.
 
 **Con el nodo oficial.** Para leer el ledger sin una de esas transacciones, haz dos peticiones. Por
 ejemplo, para saltarte la 45746678, la primera pide una página que acabe en la 45746677 y la segunda,

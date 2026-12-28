@@ -18,9 +18,9 @@ Esta página cuenta en qué se diferencia del nodo oficial, y las guías, cómo 
 | ¿Cómo leo el ledger con la ruta nueva? | [Leer el ledger de un nodo](guides/read-the-ledger.es.md) |
 | ¿Cómo compruebo un cambio o paso a una versión oficial nueva? | [Mantener el fork](#mantener-el-fork) |
 
-**Ramas.** Compila la rama principal del repositorio, `radixd-f3`. Cada fase del desarrollo de radixd tiene
-su propia rama, y cada rama contiene a las anteriores: `radixd-f1` y `radixd-f2` se conservan porque hay
-páginas antiguas que las enlazan.
+**Ramas.** Compila la rama predeterminada del repositorio, que es siempre la más nueva. Cada fase del
+desarrollo de radixd tiene su propia rama (`radixd-f1`, `radixd-f2`, etc.), y cada rama contiene todas
+las anteriores. Las anteriores se conservan porque hay páginas antiguas que las enlazan.
 
 ## Cambios
 
@@ -70,7 +70,7 @@ de Java 17.
 | `wal_relocation_tests` (en `rocks_db.rs`) | Que con la disposición oficial se lean las últimas escrituras de este fork |
 | `receipts_cache_tests` (en `rocks_db.rs`) | Que solo la tabla de recibos limita la memoria de sus índices; las tablas que lee la ejecución tienen los suyos siempre cargados |
 | `stream_ledger_transactions_tests.rs` | Los límites de página, la página siguiente, el historial podado y que un error de almacenamiento no se devuelva como una página corta |
-| `local_execution_codec_tests.rs` | Que se leen tres filas que escribió un nodo de mainnet con la v1.2.0.x, y que una dañada se sigue rechazando |
+| `local_execution_codec_tests.rs` | Que se leen tres filas que escribió un nodo de mainnet con la v1.2.0.x, que no se pierde ningún campo en ninguno de los dos formatos antiguos y que una fila dañada se sigue rechazando |
 | Las de `stream_transactions.rs` | Que un nodo podado responda desde la primera versión que conserva |
 | Las de `protocol_state.rs` | Que lo recordado de una actualización de protocolo solo se use con la misma red y configuración |
 | `KeysPasswordTest`, `MemoryLeakDetectorTest` | El fichero de la contraseña, y la generación vieja de los recolectores G1 y serie |
