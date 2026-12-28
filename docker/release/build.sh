@@ -5,30 +5,50 @@
 # machine. It builds what is committed (HEAD), not what is only in the working folder.
 set -euo pipefail
 
-version=${1:?"usage: $0 VERSION FOLDER [java|x86_64|aarch64...]"}
-out=${2:?"usage: $0 VERSION FOLDER [java|x86_64|aarch64...]"}
+usage="usage: $0 VERSION FOLDER [java|x86_64|aarch64...]"
+version=${1:?"$usage"}
+out=${2:?"$usage"}
 shift 2
 [ $# -gt 0 ] || set -- java x86_64 aarch64
 [[ $version =~ ^v[0-9][0-9A-Za-z.-]*$ ]] || { echo "not a version: $version" >&2; exit 64; }
-for part; do
-    case $part in java | x86_64 | aarch64) ;; *) echo "not a part: $part" >&2; exit 64 ;; esac
-done
+
+# The name of the file that a part gives.
+file_of() {
+    case $1 in
+    java) echo "babylon-node-$version.zip" ;;
+    x86_64 | aarch64) echo "babylon-node-rust-arch-linux-$1-release-$version.zip" ;;
+    *) echo "not a part: $1" >&2; return 64 ;;
+    esac
+}
+for part; do file_of "$part" >/dev/null; done
 
 # Ubuntu 22.04, so that the library needs glibc 2.35 at most. By digest, never by name alone.
 image=ubuntu:22.04@sha256:f8094bc50f643efc04935a4bc01e4050c7e117cfaefc6653c8215aa876f7762f
 
-cd "$(dirname "$0")/../.."
-commit=$(git rev-parse HEAD)
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
+# If this build fails, no file of an earlier one is left with the name of this version.
+for part; do rm -f "$out/$(file_of "$part")"; done
+
+cd "$(dirname "${BASH_SOURCE[0]}")/../.."
+commit=$(git rev-parse HEAD)
 source=$(mktemp -d)
-trap 'rm -rf "$source"' EXIT
+made=
+trap 'rm -rf "$source" "$made"' EXIT
 git archive --format=tar --output="$source/source.tar" "$commit"
 chmod -R a+rX "$source"
 
 for part; do
+    file=$(file_of "$part")
+    echo "building $file from commit $commit in $image"
+    # Each part writes in a folder of its own, and only its file, once finished, goes to FOLDER: no
+    # part can write the file of another.
+    made=$(mktemp -d "$out/.part.XXXXXX")
     docker run --rm --platform linux/amd64 \
-        -e PART="$part" -e VERSION="$version" -e COMMIT="$commit" -e OWNER="$(id -u):$(id -g)" \
-        -v "$source:/source:ro" -v "$out:/out" \
+        -e PART="$part" -e FILE="$file" -e VERSION="$version" -e COMMIT="$commit" \
+        -e OWNER="$(id -u):$(id -g)" -v "$source:/source:ro" -v "$made:/out" \
         "$image" bash -c 'mkdir /work && tar -xf /source/source.tar -C /work && exec bash /work/docker/release/inside.sh'
+    mv "$made/$file" "$out/$file"
+    rm -rf "$made"
+    (cd "$out" && sha256sum "$file")
 done
