@@ -21,7 +21,7 @@ that will run the node, or on an older system.
 ## Build
 
 ```sh
-git clone -b radixd-f2 https://github.com/genkipool/babylon-node && cd babylon-node
+git clone https://github.com/genkipool/babylon-node && cd babylon-node
 SKIP_NATIVE_RUST_BUILD=TRUE ./gradlew clean build -x test
 (cd core-rust && cargo build --release)
 ```

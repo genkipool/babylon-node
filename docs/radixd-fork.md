@@ -19,8 +19,9 @@ use the fork.
 | How do I read the ledger from the new route? | [Read the ledger from a node](guides/read-the-ledger.md) |
 | How do I check a change, or move to a new official release? | [Maintaining the fork](#maintaining-the-fork) |
 
-**Branches.** `radixd-f2` is the one to build; it contains `radixd-f1`, which is kept because older
-notes link to it.
+**Branches.** Build the default branch of the repository, `radixd-f3`. Each phase of radixd's development
+has a branch of its own, and each branch contains the ones before it: `radixd-f1` and `radixd-f2` are kept
+because older pages link to them.
 
 ## Changes
 

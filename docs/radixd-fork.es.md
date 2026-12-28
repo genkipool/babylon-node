@@ -18,8 +18,9 @@ Esta página cuenta en qué se diferencia del nodo oficial, y las guías, cómo 
 | ¿Cómo leo el ledger con la ruta nueva? | [Leer el ledger de un nodo](guides/read-the-ledger.es.md) |
 | ¿Cómo compruebo un cambio o paso a una versión oficial nueva? | [Mantener el fork](#mantener-el-fork) |
 
-**Ramas.** La que hay que compilar es `radixd-f2`; contiene a `radixd-f1`, que se conserva porque hay
-notas antiguas que la enlazan.
+**Ramas.** Compila la rama principal del repositorio, `radixd-f3`. Cada fase del desarrollo de radixd tiene
+su propia rama, y cada rama contiene a las anteriores: `radixd-f1` y `radixd-f2` se conservan porque hay
+páginas antiguas que las enlazan.
 
 ## Cambios
 
