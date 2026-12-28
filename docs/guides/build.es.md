@@ -55,7 +55,7 @@ ficheros de la anterior; para instalar otra compilación, pon otra carpeta en `D
 
 ```sh
 DIST=/opt/radix-node
-unzip -q core/build/distributions/core-*.zip -d core/build/dist
+unzip -qo core/build/distributions/core-*.zip -d core/build/dist
 cp core-rust/target/release/libcorerust.so core/build/dist/core-*/
 sudo cp -r core/build/dist/core-* "$DIST"
 ls "$DIST/bin/core" "$DIST/libcorerust.so"
@@ -96,6 +96,7 @@ fichero que indica su `environment_file`.
 Si el nodo usaba hasta ahora una versión oficial, busca `enabled = false` en `[index]`, en el mismo
 fichero que `dist_dir`. Lo escribe `init --version`, porque una versión oficial no puede llenar el
 índice de radixd. Cámbialo a `enabled = true`: con el índice desactivado, radixd no ofrece su API.
+La API responde con un error hasta que el índice se llena por primera vez.
 
 Después, reinicia el nodo:
 
@@ -108,5 +109,9 @@ vez que lo arranques.
 
 La carpeta de la compilación anterior se queda donde estaba. Para volver a esa compilación, escribe su
 carpeta en los mismos sitios y reinicia otra vez el nodo; si es una versión oficial, pon también
-`enabled` otra vez en `false`. `radix-cli update apply` también cambia esos sitios, pero para poner una
-versión oficial, que sustituye al fork.
+`enabled` otra vez en `false`.
+
+`radix-cli update apply` también sustituye el fork, pero por una versión oficial. Escribe la carpeta de
+esa versión en los dos ficheros de un solo nodo, y no cambia `enabled`. Pon tú `enabled = false` en
+`[index]`, añadiendo las dos líneas si no están, y reinicia el nodo: con el índice activado, la API sigue
+respondiendo, pero con datos antiguos.

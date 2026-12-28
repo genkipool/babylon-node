@@ -55,7 +55,7 @@ another folder in `DIST`.
 
 ```sh
 DIST=/opt/radix-node
-unzip -q core/build/distributions/core-*.zip -d core/build/dist
+unzip -qo core/build/distributions/core-*.zip -d core/build/dist
 cp core-rust/target/release/libcorerust.so core/build/dist/core-*/
 sudo cp -r core/build/dist/core-* "$DIST"
 ls "$DIST/bin/core" "$DIST/libcorerust.so"
@@ -96,6 +96,7 @@ its `environment_file` names.
 If the node ran an official release until now, look for `enabled = false` under `[index]`, in the same
 file as `dist_dir`. `init --version` writes it, because an official release cannot fill radixd's index.
 Change it to `enabled = true`: with the index off, radixd does not serve its API.
+The API answers with an error until the index is filled for the first time.
 
 Then restart the node:
 
@@ -108,4 +109,8 @@ time you start it.
 
 The folder of the old build stays where it was. To go back to that build, write its folder in the same
 places and restart the node again; if it is an official release, also change `enabled` back to `false`.
-`radix-cli update apply` changes those places too, but to an official release, which replaces the fork.
+
+`radix-cli update apply` also replaces the fork, but with an official release. It writes the folder of
+that release in the two files of one node only, and it does not change `enabled`. Set `enabled = false`
+under `[index]` yourself, adding both lines if they are not there, and restart the node: with the index
+on, the API keeps answering, but with old data.
