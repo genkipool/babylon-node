@@ -39,10 +39,14 @@ container=radixd-release-$$
 # The client goes first: while it still downloads the image there is no container to remove, and it would
 # start one later.
 clean() {
+    # From here on, another Ctrl-C does not stop the cleaning; `setsid` keeps it from docker too.
+    trap '' INT TERM
     if [ -n "$client" ]; then
         kill -KILL "$client" 2>/dev/null || true
         wait "$client" 2>/dev/null || true
-        docker rm -f "$container" >/dev/null 2>&1 || true
+        # Docker may still be creating the container that the client asked for.
+        sleep 1
+        setsid -w docker rm -f "$container" >/dev/null 2>&1 || true
     fi
     rm -rf "$source" "$made"
 }

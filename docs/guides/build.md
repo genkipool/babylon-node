@@ -51,8 +51,8 @@ To see your own version name in the metric `rn_native_library_info`, set
 `docker/release/build.sh` builds the files of a release. It does not install or publish them. To
 build, it needs an x86_64 machine with git and docker; it does not use the Java or the Rust of that
 machine. The script builds the three parts one after the other. On a computer with 16 processors, the Java
-program took one minute, and each library took less than 13. This example leaves the files in the folder
-`release-files`:
+program took one minute, and each library took less than 13 minutes. This example leaves the files in the
+folder `release-files`:
 
 ```sh
 docker/release/build.sh v1.4.0.0-radixd.0.3.0 release-files
@@ -82,7 +82,7 @@ The library works on Ubuntu 22.04, Debian 12 and newer systems. To build only on
 
 ## Put the two parts together
 
-The machine that runs the node needs Java 17, also when the files were built with docker. On Ubuntu 22.04
+The machine that runs the node needs Java 17, even if the files were built with docker. On Ubuntu 22.04
 and Debian 12:
 
 ```sh
@@ -103,8 +103,8 @@ ls "$DIST/bin/core" "$DIST/libcorerust.so"
 ```
 
 If you built the files with `docker/release/build.sh`, use these commands instead, with your version in
-`VERSION`. If the node will run on an ARM machine, first copy the folder `release-files` to it, and run
-them there:
+`VERSION`. If the node will run on another machine, such as an ARM one, first copy the folder `release-files`
+to that machine and run the commands there:
 
 ```sh
 DIST=/opt/radix-node
