@@ -82,8 +82,8 @@ example, to skip 45746678, the first asks for a page that ends at 45746677 and t
 that starts at 45746679. According to the code, both requests work; we have not tested them. The skipped
 transaction cannot be read this way.
 
-According to the code, a node that commits those protocol updates while running v1.2.1 or later does not
-have the fault. Syncing a new database from the start with a current release therefore avoids the fault;
+According to the code, a node that commits its transactions while running v1.2.1 or later does not have
+the fault. Syncing a new database from the start with a current release therefore avoids the fault;
 we have not synced one to check.
 
 ## Checked and not faults

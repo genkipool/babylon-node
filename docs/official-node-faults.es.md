@@ -75,15 +75,15 @@ lee con los de la v1.2.0.x: el de la v1.2.0.3 y la v1.2.0.4, y el de la v1.2.0.1
 de datos no se reescribe. El código está en
 `core-rust/state-manager/src/store/local_execution_codec.rs`. Sus pruebas usan los registros de esas
 tres transacciones, y el nodo de mainnet ya responde `200` para las tres. Para la v1.2.0.1 y la v1.2.0.2,
-las pruebas usan esos mismos registros con el parámetro de más añadido.
+las pruebas usan esos mismos registros, añadiéndoles ese parámetro.
 
 **Con el nodo oficial.** Para leer el ledger sin una de esas transacciones, haz dos peticiones. Por
 ejemplo, para saltarte la 45746678, la primera pide una página que acabe en la 45746677 y la segunda,
 una que empiece en la 45746679. Según el código, las dos peticiones funcionan; no las hemos probado. La
 transacción que te saltas no se puede leer así.
 
-Según el código, un nodo que registra esas actualizaciones de protocolo mientras usa la v1.2.1 o una
-posterior no tiene el fallo. Por tanto, el fallo se evita sincronizando desde el principio una base de
+Según el código, un nodo que registra las transacciones mientras usa la v1.2.1 o una posterior no tiene
+el fallo. Por tanto, el fallo se evita sincronizando desde el principio una base de
 datos nueva con una versión actual; no hemos hecho esa sincronización para comprobarlo.
 
 ## Comprobado y no es un fallo

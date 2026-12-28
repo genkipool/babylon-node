@@ -35,7 +35,7 @@ git remote set-head origin --auto
 git checkout --detach origin/HEAD
 ```
 
-With `SKIP_NATIVE_RUST_BUILD=TRUE`, Gradle does not build the library: the next command does. The results
+With `SKIP_NATIVE_RUST_BUILD=TRUE`, Gradle does not build the library: `cargo build` does. The results
 are:
 
 | Part | File |
@@ -74,5 +74,28 @@ sudo target/release/radixd init --network=stokenet --dist="$DIST"
 ```
 
 `init` refuses a folder without `bin/core` or `libcorerust.so`. `init --version=VERSION` does not use
-your build: it downloads the official release. In the same way, `radix-cli update apply` installs
-official releases, which replace the fork until you build it again.
+your build: it downloads the official release.
+
+### If radixd already runs a node here
+
+Do not use `init`: it never replaces an installation. Write the folder of the new build in these two
+places:
+
+| File | What to change |
+|---|---|
+| `/etc/radixd/radixd.toml` | `dist_dir`: the folder with the Java program |
+| The one that `environment_file` names in `radixd.toml`; `init` puts it in `/srv/radixd/environment` | `-Djava.library.path=`: the folder with the Rust library |
+
+Change both. With only one changed, the node starts without any warning, with the Java program of one
+build and the library of the other. Then restart the node:
+
+```sh
+sudo radix-cli systemd restart
+```
+
+If the machine has a second node, its settings are in `/etc/radixd/validator.toml` or
+`/etc/radixd/full.toml`: change the two places for that node too.
+
+The folder of the old build stays where it was: to go back to that build, write its folder in the
+same two places and restart the node again. `radix-cli update apply` changes those two places too, but to an official
+release, which replaces the fork.

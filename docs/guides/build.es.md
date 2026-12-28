@@ -35,7 +35,7 @@ git remote set-head origin --auto
 git checkout --detach origin/HEAD
 ```
 
-Con `SKIP_NATIVE_RUST_BUILD=TRUE`, Gradle no compila la biblioteca: lo hace la orden siguiente. Los
+Con `SKIP_NATIVE_RUST_BUILD=TRUE`, Gradle no compila la biblioteca: lo hace `cargo build`. Los
 resultados son:
 
 | Parte | Fichero |
@@ -48,10 +48,10 @@ Para ver un nombre de versión tuyo en la métrica `rn_native_library_info`, pon
 
 ## Juntar las dos partes
 
-Estas órdenes juntan las dos partes en una carpeta, `/opt/radix-node`. No elijas una de tu carpeta
-personal: el usuario que ejecuta el nodo debe poder leerla. La carpeta no debe existir todavía. Si
-existe, lo nuevo acaba en una carpeta dentro de ella y `ls` muestra los ficheros de la compilación
-anterior; para instalar otra compilación, pon otra carpeta en `DIST`.
+Estas órdenes juntan las dos partes en una carpeta, `/opt/radix-node`. No elijas una que esté
+dentro de tu carpeta personal: el usuario que ejecuta el nodo debe poder leerla. La carpeta no debe
+existir todavía. Si existe, la compilación nueva acaba en una carpeta dentro de ella y `ls` muestra los
+ficheros de la anterior; para instalar otra compilación, pon otra carpeta en `DIST`.
 
 ```sh
 DIST=/opt/radix-node
@@ -74,5 +74,28 @@ sudo target/release/radixd init --network=stokenet --dist="$DIST"
 ```
 
 `init` rechaza una carpeta a la que le falte `bin/core` o `libcorerust.so`. `init --version=VERSIÓN` no
-usa lo que has compilado: descarga la versión oficial. Del mismo modo, `radix-cli update apply` instala
-versiones oficiales, que sustituyen al fork hasta que lo vuelvas a compilar.
+usa lo que has compilado: descarga la versión oficial.
+
+### Si radixd ya ejecuta un nodo en esta máquina
+
+No uses `init`: nunca sustituye una instalación. Escribe la carpeta de la compilación nueva en estos dos
+sitios:
+
+| Fichero | Qué cambiar |
+|---|---|
+| `/etc/radixd/radixd.toml` | `dist_dir`: la carpeta con el programa de Java |
+| El que indica `environment_file` en `radixd.toml`; `init` lo pone en `/srv/radixd/environment` | `-Djava.library.path=`: la carpeta con la biblioteca de Rust |
+
+Cambia los dos. Si cambias solo uno, el nodo arranca sin ningún aviso, con el programa de Java de una
+compilación y la biblioteca de la otra. Después, reinicia el nodo:
+
+```sh
+sudo radix-cli systemd restart
+```
+
+Si la máquina tiene un segundo nodo, sus ajustes están en `/etc/radixd/validator.toml` o en
+`/etc/radixd/full.toml`: cambia también los dos sitios de ese nodo.
+
+La carpeta de la compilación anterior se queda donde estaba: para volver a usarla, escribe esa
+carpeta en los mismos dos sitios y reinicia otra vez el nodo. `radix-cli update apply` también cambia esos dos sitios, pero
+para poner una versión oficial, que sustituye al fork.
