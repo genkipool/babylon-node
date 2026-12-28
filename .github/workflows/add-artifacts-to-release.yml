@@ -1,8 +1,8 @@
 name: Release artifacts
+# In this fork a release does not start it: it is the official project's, and it uploads files with
+# actions that are not pinned to a commit.
 on:
   workflow_dispatch:
-  release:
-    types: [published]
 
 jobs:
   setup_version_properties:

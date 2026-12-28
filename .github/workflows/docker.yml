@@ -1,9 +1,8 @@
 name: Docker
 
 on:
+  # In this fork a release does not start it: these images go to the official project's registries.
   pull_request:
-  release:
-    types: [published]
   push:
     branches:
       - develop
