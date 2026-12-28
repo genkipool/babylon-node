@@ -72,6 +72,7 @@ pub mod column_families;
 pub mod historical_state;
 pub mod history_pruner;
 pub mod jmt_gc;
+mod local_execution_codec;
 pub mod proofs_gc;
 pub mod rocks_db;
 mod traits;

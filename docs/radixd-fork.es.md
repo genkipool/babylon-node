@@ -35,6 +35,7 @@ En esta página, *el directorio de la base de datos* es la carpeta `state_manage
 | Ruta `/core/stream/ledger-transactions` en la Core API | Cada transacción con su recibo, que las pruebas firmadas del ledger cubren, en nodos sin el índice de ejecución local | Sí | `core-api/handlers/stream_ledger_transactions.rs` |
 | `410 Gone` para el historial que el nodo ha podado | Antes se respondía `500`, o un `400` que no hablaba de la poda | Sí | `core-api/errors.rs` |
 | Si otro nodo pide sincronizar historial podado, se le rechaza al momento | El nodo leía un lote de pruebas antes de ver que no tenía nada que servir | Sí | `state-manager/store/rocks_db.rs` |
+| Se leen las filas del índice de ejecuciones locales que escribió la v1.2.0.x | Con ellas, `/core/stream/transactions` respondía `500` para las actualizaciones de protocolo que ese nodo registró: el motor cambió en la v1.2.1 la forma de guardarlas | Sí | `state-manager/store/local_execution_codec.rs` |
 | Poda del historial | Espacio en disco | **No** | `state-manager/store/history_pruner.rs` |
 | Las actualizaciones de protocolo ya validadas se recuerdan, y el resto se evalúan en paralelo | Un arranque más rápido con el mismo resultado | Sí | `state-manager/protocol/protocol_state.rs` |
 | La comprobación externa de la IP pública configurada se hace en segundo plano | El arranque esperaba a servicios externos | Sí | `p2p/hostip/StandardHostIp.java` |
@@ -67,6 +68,7 @@ de Java 17.
 | `wal_relocation_tests` (en `rocks_db.rs`) | Que con la disposición oficial se lean las últimas escrituras de este fork |
 | `receipts_cache_tests` (en `rocks_db.rs`) | Que solo la tabla de recibos limita la memoria de sus índices; las tablas que lee la ejecución tienen los suyos siempre cargados |
 | `stream_ledger_transactions_tests.rs` | Los límites de página, la página siguiente, el historial podado y que un error de almacenamiento no se devuelva como una página corta |
+| `local_execution_codec_tests.rs` | Que se leen tres filas que escribió un nodo de mainnet con la v1.2.0.x, y que una dañada se sigue rechazando |
 | Las de `stream_transactions.rs` | Que un nodo podado responda desde la primera versión que conserva |
 | Las de `protocol_state.rs` | Que lo recordado de una actualización de protocolo solo se use con la misma red y configuración |
 | `KeysPasswordTest`, `MemoryLeakDetectorTest` | El fichero de la contraseña, y la zona de generación antigua de los recolectores G1 y serie |

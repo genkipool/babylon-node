@@ -3,6 +3,7 @@ use crate::prelude::*;
 use radix_substate_store_impls::state_tree::tree_store::*;
 
 use crate::store::codecs::*;
+use crate::store::local_execution_codec::LocalTransactionExecutionDbCodec;
 
 /// Committed transactions.
 /// Schema: `StateVersion.to_bytes()` -> `RawLedgerTransaction.as_ref::<[u8]>()`
@@ -46,13 +47,13 @@ impl VersionedCf for TransactionReceiptsCf {
 /// `enable_local_transaction_execution_index`).
 /// Schema: `StateVersion.to_bytes()` -> `scrypto_encode(VersionedLocalTransactionExecution)`
 pub struct LocalTransactionExecutionsCf;
-impl VersionedCf for LocalTransactionExecutionsCf {
+impl DefaultCf for LocalTransactionExecutionsCf {
     type Key = StateVersion;
     type Value = LocalTransactionExecution;
 
     const NAME_SOURCE: &'static str = "local_transaction_executions";
     type KeyCodec = StateVersionDbCodec;
-    type VersionedValue = VersionedLocalTransactionExecution;
+    type ValueCodec = LocalTransactionExecutionDbCodec;
 }
 
 /// Ledger proofs of committed transactions.

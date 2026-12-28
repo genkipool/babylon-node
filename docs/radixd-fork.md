@@ -34,6 +34,7 @@ On this page, *the database directory* is the `state_manager` folder inside the 
 | Core API route `/core/stream/ledger-transactions` | Every transaction with its receipt, which the signed ledger proofs cover, on nodes without the local execution index | Yes | `core-api/handlers/stream_ledger_transactions.rs` |
 | `410 Gone` for history the node has pruned | The answer was a `500`, or a `400` that did not mention pruning | Yes | `core-api/errors.rs` |
 | A sync request from a peer for pruned history is refused at once | The node read a batch of proofs before finding it had nothing to serve | Yes | `state-manager/store/rocks_db.rs` |
+| Rows of the local execution index written by v1.2.0.x are read | With them, `/core/stream/transactions` answered `500` for the protocol updates that such a node committed: the engine changed how it stores them in v1.2.1 | Yes | `state-manager/store/local_execution_codec.rs` |
 | History pruning | Room on disk | **No** | `state-manager/store/history_pruner.rs` |
 | Validated protocol updates are remembered, and the rest are evaluated in parallel | A faster start with the same result | Yes | `state-manager/protocol/protocol_state.rs` |
 | The external check of the configured public IP runs in the background | Start-up waited for external services | Yes | `p2p/hostip/StandardHostIp.java` |
@@ -65,6 +66,7 @@ Gradle needs Java 17 here: if your default Java is newer, set `JAVA_HOME` to a J
 | `wal_relocation_tests` (in `rocks_db.rs`) | That the official layout reads the latest writes made by this fork |
 | `receipts_cache_tests` (in `rocks_db.rs`) | That only the receipts table limits the memory of its indexes; the tables that execution reads keep theirs loaded |
 | `stream_ledger_transactions_tests.rs` | Page limits, the next page, pruned history, and that a storage error is not returned as a short page |
+| `local_execution_codec_tests.rs` | That three rows a mainnet node wrote with v1.2.0.x are read, and that a damaged one is still refused |
 | Tests in `stream_transactions.rs` | That a pruned node answers from the first version it still has |
 | Tests in `protocol_state.rs` | That what is remembered of a protocol update is only used on the same network and configuration |
 | `KeysPasswordTest`, `MemoryLeakDetectorTest` | The password file, and the old-generation pool of the G1 and serial collectors |
