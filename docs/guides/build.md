@@ -48,9 +48,10 @@ To see your own version name in the metric `rn_native_library_info`, set
 
 ### The same files as a release
 
-`docker/release/build.sh` builds the files of a release, and nothing else. It needs an x86_64 machine
-with git and docker; Java and Rust are not needed. This example leaves the files in the folder
-`release-files`:
+`docker/release/build.sh` builds the files of a release. It does not install or publish them. It needs an
+x86_64 machine with git and docker; Java and Rust are not needed. On a computer with 16
+processors, the Java program took one minute, and each library less than 13 with both being built at the
+same time. This example leaves the files in the folder `release-files`:
 
 ```sh
 docker/release/build.sh v1.4.0.0-radixd.0.3.0 release-files
@@ -62,9 +63,17 @@ docker/release/build.sh v1.4.0.0-radixd.0.3.0 release-files
 | `babylon-node-rust-arch-linux-x86_64-release-VERSION.zip` | The library, for x86_64 |
 | `babylon-node-rust-arch-linux-aarch64-release-VERSION.zip` | The library, for ARM (aarch64) |
 
-It builds the commit you have checked out, without the changes that you have not committed. The same
-commit with the same version always gives the same files, byte for byte. So you can check that the files
-of a release come from this code: build them and compare their `sha256sum`.
+The script builds the commit you have checked out, without the changes that you have not committed. The
+same commit with the same version always gives the same files, byte for byte. So you can check that the
+files of a release come from this code. First go to the commit of the release, with its version in place of
+`VERSION`:
+
+```sh
+git fetch origin --tags && git checkout --detach VERSION
+```
+
+Then run `docker/release/build.sh` with that same version. Compare the `sha256sum` of your files, which the
+script writes, with those in `SHA256SUMS`, a file that each release has.
 
 The library works on Ubuntu 22.04, Debian 12 and newer systems. To build only one part, write `java`,
 `x86_64` or `aarch64` at the end of the command.
@@ -84,7 +93,20 @@ sudo cp -r core/build/dist/core-* "$DIST"
 ls "$DIST/bin/core" "$DIST/libcorerust.so"
 ```
 
-The last command must list both files.
+If you built the files with `docker/release/build.sh`, use these commands instead, with your version in
+`VERSION`:
+
+```sh
+DIST=/opt/radix-node
+VERSION=v1.4.0.0-radixd.0.3.0
+unzip -qo "release-files/babylon-node-$VERSION.zip" -d release-files
+unzip -qo "release-files/babylon-node-rust-arch-linux-$(uname -m)-release-$VERSION.zip" \
+    -d "release-files/core-$VERSION"
+sudo cp -r "release-files/core-$VERSION" "$DIST"
+ls "$DIST/bin/core" "$DIST/libcorerust.so"
+```
+
+In both cases, the last command must list both files.
 
 ## Give it to radixd
 

@@ -48,9 +48,10 @@ Para ver un nombre de versión tuyo en la métrica `rn_native_library_info`, pon
 
 ### Los mismos ficheros que una versión publicada
 
-`docker/release/build.sh` compila los ficheros de una versión, y nada más. Necesita una máquina x86_64
-con git y docker; no hacen falta Java ni Rust. Este ejemplo deja los ficheros en la carpeta
-`release-files`:
+`docker/release/build.sh` compila los ficheros de una versión. No los instala ni los publica. Necesita una
+máquina x86_64 con git y docker; no hacen falta Java ni Rust. En un
+ordenador con 16 procesadores, el programa de Java tardó un minuto, y cada biblioteca menos de 13 minutos
+compilando las dos a la vez. Este ejemplo deja los ficheros en la carpeta `release-files`:
 
 ```sh
 docker/release/build.sh v1.4.0.0-radixd.0.3.0 release-files
@@ -62,9 +63,17 @@ docker/release/build.sh v1.4.0.0-radixd.0.3.0 release-files
 | `babylon-node-rust-arch-linux-x86_64-release-VERSIÓN.zip` | La biblioteca, para x86_64 |
 | `babylon-node-rust-arch-linux-aarch64-release-VERSIÓN.zip` | La biblioteca, para ARM (aarch64) |
 
-Compila el *commit* en el que estás, sin los cambios que no hayas confirmado con `git commit`. El mismo
-*commit* con la misma versión da siempre los mismos ficheros, byte a byte. Así puedes comprobar que los
-ficheros de una versión publicada salen de este código: compílalos y compara su `sha256sum`.
+El guion compila el *commit* en el que estás, sin los cambios que no hayas confirmado con `git commit`. El
+mismo *commit* con la misma versión da siempre los mismos ficheros, byte a byte. Así puedes comprobar que
+los ficheros de una versión publicada salen de este código. Ponte antes en el *commit* de esa versión,
+escribiéndola en lugar de `VERSIÓN`:
+
+```sh
+git fetch origin --tags && git checkout --detach VERSIÓN
+```
+
+Después ejecuta `docker/release/build.sh` con esa misma versión. Compara el `sha256sum` de tus ficheros, que
+escribe el guion, con los de `SHA256SUMS`, un fichero que acompaña a cada versión.
 
 La biblioteca funciona en Ubuntu 22.04, en Debian 12 y en sistemas más nuevos. Para compilar una sola
 parte, escribe `java`, `x86_64` o `aarch64` al final de la orden.
@@ -84,7 +93,20 @@ sudo cp -r core/build/dist/core-* "$DIST"
 ls "$DIST/bin/core" "$DIST/libcorerust.so"
 ```
 
-La última orden debe mostrar los dos ficheros.
+Si compilaste los ficheros con `docker/release/build.sh`, usa estas órdenes en lugar de las anteriores, con
+tu versión en `VERSION`:
+
+```sh
+DIST=/opt/radix-node
+VERSION=v1.4.0.0-radixd.0.3.0
+unzip -qo "release-files/babylon-node-$VERSION.zip" -d release-files
+unzip -qo "release-files/babylon-node-rust-arch-linux-$(uname -m)-release-$VERSION.zip" \
+    -d "release-files/core-$VERSION"
+sudo cp -r "release-files/core-$VERSION" "$DIST"
+ls "$DIST/bin/core" "$DIST/libcorerust.so"
+```
+
+En los dos casos, la última orden debe mostrar los dos ficheros.
 
 ## Dárselo a radixd
 

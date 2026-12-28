@@ -13,6 +13,7 @@ use the fork.
 | What is different from the official node? | [Changes](#changes) |
 | Which faults of the official node does it fix? | [Faults found in the official node](official-node-faults.md) |
 | How do I build it? | [Build the fork](guides/build.md) |
+| How do I check that a release comes from this code? | [The same files as a release](guides/build.md#the-same-files-as-a-release) |
 | Can I go back to the official node? | [Go back to the official node](guides/return-to-the-official-node.md) |
 | Which settings are new? | [Settings of the fork](guides/configuration.md) |
 | How do I delete old history, and what do I lose? | [Delete old history](guides/prune-history.md) |
