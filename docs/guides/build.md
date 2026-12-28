@@ -82,11 +82,11 @@ The library works on Ubuntu 22.04, Debian 12 and newer systems. To build only on
 
 ## Put the two parts together
 
-The machine that runs the node needs Java 17, even if the files were built with docker. On Ubuntu 22.04
-and Debian 12:
+The machine that runs the node needs Java 17, even if the files were built with docker, and the commands
+of this section need `unzip`. On Ubuntu 22.04 and Debian 12:
 
 ```sh
-sudo apt install openjdk-17-jre-headless
+sudo apt install openjdk-17-jre-headless unzip
 ```
 
 These commands put both parts in one folder, `/opt/radix-node`. Do not choose a folder in your home: the
@@ -101,6 +101,9 @@ cp core-rust/target/release/libcorerust.so core/build/dist/core-*/
 sudo cp -r core/build/dist/core-* "$DIST"
 ls "$DIST/bin/core" "$DIST/libcorerust.so"
 ```
+
+If the node will run on another machine, run the commands above on the machine where you built the two
+parts. Then copy the folder `/opt/radix-node` to the same path on the machine that runs the node.
 
 If you built the files with `docker/release/build.sh`, use these commands instead, with your version in
 `VERSION`. If the node will run on another machine, such as an ARM one, first copy the folder `release-files`

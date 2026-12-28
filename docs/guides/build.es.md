@@ -82,11 +82,11 @@ parte, escribe `java`, `x86_64` o `aarch64` al final de la orden.
 
 ## Juntar las dos partes
 
-La máquina que ejecuta el nodo necesita Java 17, aunque los ficheros se hayan compilado con docker.
-En Ubuntu 22.04 y Debian 12:
+La máquina que ejecuta el nodo necesita Java 17, aunque los ficheros se hayan compilado con docker, y las
+órdenes de esta sección necesitan `unzip`. En Ubuntu 22.04 y Debian 12:
 
 ```sh
-sudo apt install openjdk-17-jre-headless
+sudo apt install openjdk-17-jre-headless unzip
 ```
 
 Estas órdenes juntan las dos partes en una carpeta, `/opt/radix-node`. No elijas una que esté
@@ -101,6 +101,9 @@ cp core-rust/target/release/libcorerust.so core/build/dist/core-*/
 sudo cp -r core/build/dist/core-* "$DIST"
 ls "$DIST/bin/core" "$DIST/libcorerust.so"
 ```
+
+Si el nodo va a funcionar en otra máquina, ejecuta las órdenes de arriba en la máquina donde compilaste las
+dos partes. Copia después la carpeta `/opt/radix-node` a la misma ruta en la máquina que ejecuta el nodo.
 
 Si compilaste los ficheros con `docker/release/build.sh`, usa estas órdenes en lugar de las anteriores, con
 tu versión en `VERSION`. Si el nodo va a funcionar en otra máquina, por ejemplo una ARM, copia antes la
