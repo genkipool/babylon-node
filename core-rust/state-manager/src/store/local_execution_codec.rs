@@ -64,10 +64,14 @@
 
 //! Reads the local executions that nodes v1.2.0.x wrote.
 //!
-//! Those releases stored the substates of the boot loader as `BootLoader(kind)`. From v1.2.1 on
-//! the engine names each kind directly, under the same version of the stored type, so the current
-//! type cannot decode what they wrote. Such rows are those of the transactions that change the boot
-//! loader: the protocol updates committed while one of those releases was running.
+//! Two things changed in the stored type without a new version of it, so the current type cannot
+//! decode those rows:
+//!
+//! - All of v1.2.0.x stored the substates of the boot loader as `BootLoader(kind)`; from v1.2.1 on
+//!   the engine names each kind directly. Such rows are those of the transactions that change the
+//!   boot loader: the protocol updates committed while one of those releases was running.
+//! - v1.2.0.1 and v1.2.0.2 stored a third costing parameter, `abort_when_loan_repaid`, in the row of
+//!   every transaction. v1.2.0.3 took it out again.
 
 use crate::prelude::*;
 
@@ -87,38 +91,83 @@ impl DbCodec<LocalTransactionExecution> for LocalTransactionExecutionDbCodec {
     }
 
     fn decode(&self, bytes: &[u8]) -> LocalTransactionExecution {
-        if let Ok(current) = scrypto_decode::<VersionedLocalTransactionExecution>(bytes) {
-            return current.fully_update_and_into_latest_version();
+        if let Ok(row) = scrypto_decode::<VersionedLocalTransactionExecution>(bytes) {
+            return row.fully_update_and_into_latest_version();
         }
-        match scrypto_decode::<VersionedExecution>(bytes) {
-            Ok(VersionedExecution::V1(old)) => LocalTransactionExecutionV1::from(old).into(),
-            // Neither: the current type explains what is wrong.
-            Err(_) => self.current.decode(bytes),
+        if let Ok(row) = decode_old::<TransactionCostingParametersReceiptV1>(bytes) {
+            return row.into();
         }
+        if let Ok(row) = decode_old::<ThreeCostingParameters>(bytes) {
+            return row.into();
+        }
+        // An old row that is damaged fails in the current format too, at a place that is not the
+        // damaged one: only the three reasons together say what is wrong.
+        panic!(
+            "local execution row that no known format can read.\n\
+            Current format: {}\nFormat of v1.2.0.3 and v1.2.0.4: {}\n\
+            Format of v1.2.0.1 and v1.2.0.2: {}",
+            why_not::<VersionedLocalTransactionExecution>(bytes),
+            why_not::<VersionedExecution<TransactionCostingParametersReceiptV1>>(bytes),
+            why_not::<VersionedExecution<ThreeCostingParameters>>(bytes),
+        );
     }
+}
+
+/// Why `bytes` cannot be decoded as a `T`.
+fn why_not<T: ScryptoDecode + ScryptoDescribe>(bytes: &[u8]) -> String {
+    scrypto_decode_with_nice_error::<T>(bytes)
+        .err()
+        .unwrap_or_default()
+}
+
+/// Reads a row of v1.2.0.x whose transaction costing parameters are `P`.
+fn decode_old<P>(bytes: &[u8]) -> Result<LocalTransactionExecutionV1, DecodeError>
+where
+    P: ScryptoDecode + Into<TransactionCostingParametersReceiptV1>,
+{
+    let VersionedExecution::V1(old) = scrypto_decode::<VersionedExecution<P>>(bytes)?;
+    Ok(old.into())
 }
 
 /// `VersionedLocalTransactionExecution` as v1.2.0.x had it.
 #[derive(ScryptoSbor)]
-enum VersionedExecution {
-    V1(Execution),
+enum VersionedExecution<P> {
+    V1(Execution<P>),
 }
 
 /// `LocalTransactionExecutionV1` as v1.2.0.x had it.
 #[derive(ScryptoSbor)]
-struct Execution {
+struct Execution<P> {
     outcome: DetailedTransactionOutcomeV1,
     fee_summary: TransactionFeeSummary,
     fee_source: FeeSource,
     fee_destination: FeeDestination,
     engine_costing_parameters: CostingParameters,
-    transaction_costing_parameters: TransactionCostingParametersReceiptV1,
+    transaction_costing_parameters: P,
     application_logs: Vec<(crate::engine_prelude::Level, String)>,
     state_update_summary: StateUpdateSummary,
     global_balance_summary: GlobalBalanceSummary,
     substates_system_structure: BySubstate<Structure>,
     events_system_structure: IndexMap<EventTypeIdentifier, EventSystemStructure>,
     next_epoch: Option<EpochChangeEvent>,
+}
+
+/// `TransactionCostingParameters` as v1.2.0.1 and v1.2.0.2 stored it.
+#[derive(ScryptoSbor)]
+struct ThreeCostingParameters {
+    tip_percentage: u16,
+    free_credit_in_xrd: Decimal,
+    abort_when_loan_repaid: bool,
+}
+
+impl From<ThreeCostingParameters> for TransactionCostingParametersReceiptV1 {
+    /// Drops `abort_when_loan_repaid`, as v1.2.0.3 did: in a committed transaction it is `false`.
+    fn from(old: ThreeCostingParameters) -> Self {
+        Self {
+            tip_percentage: old.tip_percentage,
+            free_credit_in_xrd: old.free_credit_in_xrd,
+        }
+    }
 }
 
 /// `SubstateSystemStructure` as v1.2.0.x had it.
@@ -146,13 +195,15 @@ enum FieldKind {
 
 #[derive(ScryptoSbor)]
 enum BootLoaderKind {
-    KernelBoot,
-    SystemBoot,
-    VmBoot,
+    Kernel,
+    System,
+    Vm,
 }
 
-impl From<Execution> for LocalTransactionExecutionV1 {
-    fn from(old: Execution) -> Self {
+impl<P: Into<TransactionCostingParametersReceiptV1>> From<Execution<P>>
+    for LocalTransactionExecutionV1
+{
+    fn from(old: Execution<P>) -> Self {
         let mut substates_system_structure = BySubstate::new();
         for (SubstateReference(node, partition, key), structure) in
             old.substates_system_structure.iter()
@@ -165,7 +216,7 @@ impl From<Execution> for LocalTransactionExecutionV1 {
             fee_source: old.fee_source,
             fee_destination: old.fee_destination,
             engine_costing_parameters: old.engine_costing_parameters,
-            transaction_costing_parameters: old.transaction_costing_parameters,
+            transaction_costing_parameters: old.transaction_costing_parameters.into(),
             application_logs: old.application_logs,
             state_update_summary: old.state_update_summary,
             global_balance_summary: old.global_balance_summary,
@@ -182,13 +233,9 @@ impl From<&Structure> for SubstateSystemStructure {
             Structure::SystemField(SystemField { field_kind }) => {
                 let field_kind = match field_kind {
                     FieldKind::TypeInfo => SystemFieldKind::TypeInfo,
-                    FieldKind::BootLoader(BootLoaderKind::KernelBoot) => {
-                        SystemFieldKind::KernelBoot
-                    }
-                    FieldKind::BootLoader(BootLoaderKind::SystemBoot) => {
-                        SystemFieldKind::SystemBoot
-                    }
-                    FieldKind::BootLoader(BootLoaderKind::VmBoot) => SystemFieldKind::VmBoot,
+                    FieldKind::BootLoader(BootLoaderKind::Kernel) => SystemFieldKind::KernelBoot,
+                    FieldKind::BootLoader(BootLoaderKind::System) => SystemFieldKind::SystemBoot,
+                    FieldKind::BootLoader(BootLoaderKind::Vm) => SystemFieldKind::VmBoot,
                 };
                 Self::SystemField(SystemFieldStructure { field_kind })
             }
