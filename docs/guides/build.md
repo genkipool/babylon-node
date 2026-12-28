@@ -101,6 +101,7 @@ DIST=/opt/radix-node
 unzip -qo core/build/distributions/core-*.zip -d core/build/dist
 cp core-rust/target/release/libcorerust.so core/build/dist/core-*/
 sudo cp -r core/build/dist/core-* "$DIST"
+sudo chmod -R a+rX "$DIST"
 ls "$DIST/bin/core" "$DIST/libcorerust.so"
 ```
 
@@ -118,6 +119,7 @@ unzip -qo "release-files/babylon-node-$VERSION.zip" -d release-files
 unzip -qo "release-files/babylon-node-rust-arch-linux-$(uname -m)-release-$VERSION.zip" \
     -d "release-files/core-$VERSION"
 sudo cp -r "release-files/core-$VERSION" "$DIST"
+sudo chmod -R a+rX "$DIST"
 ls "$DIST/bin/core" "$DIST/libcorerust.so"
 ```
 

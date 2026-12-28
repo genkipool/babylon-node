@@ -57,6 +57,7 @@ trap clean EXIT
 # instead of leaving it half done.
 trap 'clean; exit 129' HUP
 trap 'clean; exit 130' INT
+trap 'clean; exit 131' QUIT
 trap 'clean; exit 143' TERM
 git archive --format=tar --output="$source/source.tar" "$commit"
 chmod -R a+rX "$source"
