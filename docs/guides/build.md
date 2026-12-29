@@ -6,7 +6,8 @@ How to get this node on Linux, downloaded or built by you, and give it to radixd
 and you need both: a Java program and a Rust library.
 
 - To use the published release, [download it](#download-the-release) and then
-  [put the two parts together](#put-the-two-parts-together). You do not have to build anything.
+  [put the two parts together](#put-the-two-parts-together). You do not have to build the node, only
+  radixd, which has no release yet.
 - To build the code yourself, start at [what you need to build](#what-you-need-to-build).
 
 ## Download the release
@@ -33,6 +34,8 @@ repository, use GitHub's program, [`gh`](https://cli.github.com), after `gh auth
 ```sh
 for f in release-files/*.zip; do gh attestation verify "$f" --repo genkipool/babylon-node; done
 ```
+
+For each file, `gh` must say that an attestation matched. If it shows an error, do not use the files.
 
 ## What you need to build
 
@@ -120,10 +123,15 @@ and the commands of this section need `unzip`. On Ubuntu 22.04 and Debian 12:
 sudo apt install openjdk-17-jre-headless unzip
 ```
 
-These commands put both parts in one folder, `/opt/radix-node`. Do not choose a folder in your home: the
-user that runs the node must be able to read it. The folder must not exist yet. If it does, the new build
-ends up in a folder inside it and `ls` lists the files of the old one; to install another build, write
-another folder in `DIST`.
+Both blocks of commands below put the two parts in one folder, `/opt/radix-node`. Use the first block if you
+built the parts with the commands of [Build](#build), and the second one if you downloaded the release or
+used `docker/release/build.sh`.
+
+Do not choose a folder in your home: the user that runs the node must be able to read it. The folder must
+not exist yet. If it does, the new build ends up in a folder inside it and `ls` lists the files of the old
+one; to install another build, write another folder in `DIST`.
+
+If you built the parts with the commands of [Build](#build):
 
 ```sh
 DIST=/opt/radix-node
@@ -137,8 +145,8 @@ ls "$DIST/bin/core" "$DIST/libcorerust.so"
 If the node will run on another machine, run the commands above on the machine where you built the two
 parts. Then copy the folder `/opt/radix-node` to the same path on the machine that runs the node.
 
-If you downloaded the release, or built the files with `docker/release/build.sh`, use these commands
-instead, with your version in `VERSION`. Run them from the folder that contains `release-files`. If the node
+If you downloaded the release, or built the files with `docker/release/build.sh`, use these commands,
+with your version in `VERSION`. Run them from the folder that contains `release-files`. If the node
 will run on another machine, first copy the folder `release-files` to that machine and run the commands there:
 
 ```sh
@@ -164,8 +172,9 @@ DIST=/opt/radix-node
 sudo target/release/radixd init --network=stokenet --dist="$DIST"
 ```
 
-`init` refuses a folder without `bin/core` or `libcorerust.so`. `init --version=VERSION` does not use
-that folder: it downloads the official release, not one of this fork.
+`init` refuses a folder without `bin/core` or `libcorerust.so`. With `--version=VERSION`
+instead of `--dist`, `init` does not use the folder in `DIST`: it downloads the official release, not one
+of this fork.
 
 ### If radixd already runs a node here
 
@@ -175,7 +184,7 @@ places:
 | File | What to change |
 |---|---|
 | `/etc/radixd/radixd.toml` | `dist_dir`: the folder with the Java program |
-| The one that `environment_file` names in `radixd.toml`; `init` puts it in `/srv/radixd/environment` | `-Djava.library.path=`: the folder with the Rust library |
+| The one that `environment_file` names in `radixd.toml`; `init` puts it in `/srv/radixd/environment` | `-Djava.library.path=`: the folder with the Rust library. If it is not there, add it inside the quotes of `JAVA_OPTS` |
 
 Change both. With only one changed, the node starts without any warning, with the Java program of one
 build and the library of the other.

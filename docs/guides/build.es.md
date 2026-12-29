@@ -6,7 +6,8 @@ Cómo conseguir este nodo en Linux, descargado o compilado por ti, y dárselo a 
 partes y hacen falta las dos: un programa de Java y una biblioteca de Rust.
 
 - Para usar la versión publicada, [descárgala](#descargar-la-versión-publicada) y después
-  [junta las dos partes](#juntar-las-dos-partes). No tienes que compilar nada.
+  [junta las dos partes](#juntar-las-dos-partes). No tienes que compilar el nodo, solo radixd, que aún no
+  tiene ninguna versión publicada.
 - Para compilar el código tú, empieza en [qué necesitas para compilar](#qué-necesitas-para-compilar).
 
 ## Descargar la versión publicada
@@ -36,6 +37,9 @@ con el código de este repositorio, usa el programa de GitHub, [`gh`](https://cl
 ```sh
 for f in release-files/*.zip; do gh attestation verify "$f" --repo genkipool/babylon-node; done
 ```
+
+Para cada fichero, `gh` debe decir que una atestación coincide (`attestation matched`). Si muestra un error,
+no uses los ficheros.
 
 ## Qué necesitas para compilar
 
@@ -123,10 +127,15 @@ con docker, y las órdenes de esta sección necesitan `unzip`. En Ubuntu 22.04 y
 sudo apt install openjdk-17-jre-headless unzip
 ```
 
-Estas órdenes juntan las dos partes en una carpeta, `/opt/radix-node`. No elijas una que esté
-dentro de tu carpeta personal: el usuario que ejecuta el nodo debe poder leerla. La carpeta no debe
-existir todavía. Si existe, la compilación nueva acaba en una carpeta dentro de ella y `ls` muestra los
-ficheros de la anterior; para instalar otra compilación, pon otra carpeta en `DIST`.
+Los dos bloques de órdenes de abajo juntan las dos partes en una carpeta, `/opt/radix-node`. Usa el primero
+si compilaste las partes con las órdenes de [Compilar](#compilar), y el segundo si descargaste la versión
+publicada o usaste `docker/release/build.sh`.
+
+No elijas una carpeta que esté dentro de tu carpeta personal: el usuario que ejecuta el nodo debe poder
+leerla. La carpeta no debe existir todavía. Si existe, la compilación nueva acaba en una carpeta dentro de
+ella y `ls` muestra los ficheros de la anterior; para instalar otra compilación, pon otra carpeta en `DIST`.
+
+Si compilaste las partes con las órdenes de [Compilar](#compilar):
 
 ```sh
 DIST=/opt/radix-node
@@ -141,7 +150,7 @@ Si el nodo va a funcionar en otra máquina, ejecuta las órdenes de arriba en la
 dos partes. Copia después la carpeta `/opt/radix-node` a la misma ruta en la máquina que ejecuta el nodo.
 
 Si descargaste la versión publicada, o compilaste los ficheros con `docker/release/build.sh`, usa estas
-órdenes en lugar de las anteriores, con tu versión en `VERSION`. Ejecútalas desde la carpeta que contiene
+órdenes, con tu versión en `VERSION`. Ejecútalas desde la carpeta que contiene
 `release-files`. Si el nodo va a funcionar en otra máquina, copia antes la carpeta `release-files` a esa
 máquina y ejecuta allí las órdenes:
 
@@ -168,8 +177,9 @@ DIST=/opt/radix-node
 sudo target/release/radixd init --network=stokenet --dist="$DIST"
 ```
 
-`init` rechaza una carpeta a la que le falte `bin/core` o `libcorerust.so`. `init --version=VERSIÓN` no
-usa esa carpeta: descarga la versión oficial, no una de este fork.
+`init` rechaza una carpeta a la que le falte `bin/core` o `libcorerust.so`. Con
+`--version=VERSIÓN` en lugar de `--dist`, `init` no usa la carpeta de `DIST`: descarga la versión oficial,
+no una de este fork.
 
 ### Si radixd ya ejecuta un nodo en esta máquina
 
@@ -179,7 +189,7 @@ sitios:
 | Fichero | Qué cambiar |
 |---|---|
 | `/etc/radixd/radixd.toml` | `dist_dir`: la carpeta con el programa de Java |
-| El que indica `environment_file` en `radixd.toml`; `init` lo pone en `/srv/radixd/environment` | `-Djava.library.path=`: la carpeta con la biblioteca de Rust |
+| El que indica `environment_file` en `radixd.toml`; `init` lo pone en `/srv/radixd/environment` | `-Djava.library.path=`: la carpeta con la biblioteca de Rust. Si no está, añádelo dentro de las comillas de `JAVA_OPTS` |
 
 Cambia los dos. Si cambias solo uno, el nodo arranca sin ningún aviso, con el programa de Java de una
 compilación y la biblioteca de la otra.
