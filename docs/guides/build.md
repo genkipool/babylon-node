@@ -184,7 +184,7 @@ places:
 | File | What to change |
 |---|---|
 | `/etc/radixd/radixd.toml` | `dist_dir`: the folder with the Java program |
-| The one that `environment_file` names in `radixd.toml`; `init` puts it in `/srv/radixd/environment` | `-Djava.library.path=`: the folder with the Rust library. If it is not there, add it inside the quotes of `JAVA_OPTS` |
+| The one that `environment_file` names in `radixd.toml`; `init` puts it in `/srv/radixd/environment` | `-Djava.library.path=`: the folder with the Rust library. If the file does not have this option, add it with its folder, such as `-Djava.library.path=/opt/radix-node`, inside the quotes of `JAVA_OPTS` |
 
 Change both. With only one changed, the node starts without any warning, with the Java program of one
 build and the library of the other.
@@ -208,7 +208,9 @@ With two nodes, this command restarts the one that is running. The other one use
 time you start it.
 
 The folder of the old build stays where it was. To go back to that build, write its folder in the same
-places and restart the node again; if it is an official release, also change `enabled` back to `false`.
+places and restart the node again. If you had to add `-Djava.library.path=`, do not write a folder in it:
+remove it, and the node uses its old library again. If the old build is an official release, also set
+`enabled = false` under `[index]`, adding both lines if they are not there.
 
 `radix-cli update apply` also replaces the fork, but with an official release. It writes the folder of
 that release in the two files of one node only, and it does not change `enabled`. Set `enabled = false`

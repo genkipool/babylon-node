@@ -189,7 +189,7 @@ sitios:
 | Fichero | Qué cambiar |
 |---|---|
 | `/etc/radixd/radixd.toml` | `dist_dir`: la carpeta con el programa de Java |
-| El que indica `environment_file` en `radixd.toml`; `init` lo pone en `/srv/radixd/environment` | `-Djava.library.path=`: la carpeta con la biblioteca de Rust. Si no está, añádelo dentro de las comillas de `JAVA_OPTS` |
+| El que indica `environment_file` en `radixd.toml`; `init` lo pone en `/srv/radixd/environment` | `-Djava.library.path=`: la carpeta con la biblioteca de Rust. Si el fichero no tiene esta opción, añádela con su carpeta, por ejemplo `-Djava.library.path=/opt/radix-node`, dentro de las comillas de `JAVA_OPTS` |
 
 Cambia los dos. Si cambias solo uno, el nodo arranca sin ningún aviso, con el programa de Java de una
 compilación y la biblioteca de la otra.
@@ -213,8 +213,10 @@ Con dos nodos, esta orden reinicia el que está funcionando. El otro usará la c
 vez que lo arranques.
 
 La carpeta de la compilación anterior se queda donde estaba. Para volver a esa compilación, escribe su
-carpeta en los mismos sitios y reinicia otra vez el nodo; si es una versión oficial, pon también
-`enabled` otra vez en `false`.
+carpeta en los mismos sitios y reinicia otra vez el nodo. Si tuviste que añadir la opción
+`-Djava.library.path=`, no escribas una carpeta en ella: quita la opción, y el nodo vuelve a usar su
+biblioteca anterior. Si la compilación anterior es una versión oficial, pon también `enabled = false` en
+`[index]`, añadiendo las dos líneas si no están.
 
 `radix-cli update apply` también sustituye el fork, pero por una versión oficial. Escribe la carpeta de
 esa versión en los dos ficheros de un solo nodo, y no cambia `enabled`. Pon tú `enabled = false` en
