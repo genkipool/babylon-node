@@ -1,11 +1,40 @@
-# Build the fork
+# Download or build the fork
 
 [Español](build.es.md) · [What this fork changes](../radixd-fork.md) · [Docs index](../README.md)
 
-How to build this node on Linux and give the result to radixd. No release of the fork is published yet.
-The node has two parts, and you need both: a Java program and a Rust library.
+How to get this node on Linux, downloaded or built by you, and give it to radixd. The node has two parts,
+and you need both: a Java program and a Rust library.
 
-## What you need
+- To use the published release, [download it](#download-the-release) and then
+  [put the two parts together](#put-the-two-parts-together). You do not have to build anything.
+- To build the code yourself, start at [what you need to build](#what-you-need-to-build).
+
+## Download the release
+
+The [releases of the fork](https://github.com/genkipool/babylon-node/releases) are pre-releases: the fork is
+experimental until its version 1.0.0. The library works on Ubuntu 22.04, Debian 12 and newer systems with
+an x86_64 processor. These commands download the two parts to the folder `release-files` and check them:
+
+```sh
+VERSION=v1.4.0.0-radixd.0.3.0
+URL=https://github.com/genkipool/babylon-node/releases/download/$VERSION
+mkdir release-files && cd release-files
+curl -fL --remote-name-all "$URL/babylon-node-$VERSION.zip" \
+    "$URL/babylon-node-rust-arch-linux-x86_64-release-$VERSION.zip" "$URL/SHA256SUMS"
+sha256sum --check --ignore-missing SHA256SUMS
+cd ..
+```
+
+`sha256sum` must say `OK` for both `.zip` files. If it does not, delete the folder and download them again.
+
+That check only finds a damaged download. To check also that GitHub built the files from the code of this
+repository, use GitHub's program, [`gh`](https://cli.github.com), after `gh auth login`:
+
+```sh
+for f in release-files/*.zip; do gh attestation verify "$f" --repo genkipool/babylon-node; done
+```
+
+## What you need to build
 
 - **Java 17 (JDK).** Gradle fails here with newer versions, such as 26. If your default Java is
   another one, set `JAVA_HOME` to a Java 17 installation.
@@ -84,8 +113,8 @@ To build only one part, write `java`, `x86_64` or `aarch64` at the end of the co
 
 ## Put the two parts together
 
-The machine that runs the node needs Java 17, even if the files were built with docker, and the commands
-of this section need `unzip`. On Ubuntu 22.04 and Debian 12:
+The machine that runs the node needs Java 17, even if you downloaded the files or built them with docker,
+and the commands of this section need `unzip`. On Ubuntu 22.04 and Debian 12:
 
 ```sh
 sudo apt install openjdk-17-jre-headless unzip
@@ -108,9 +137,9 @@ ls "$DIST/bin/core" "$DIST/libcorerust.so"
 If the node will run on another machine, run the commands above on the machine where you built the two
 parts. Then copy the folder `/opt/radix-node` to the same path on the machine that runs the node.
 
-If you built the files with `docker/release/build.sh`, use these commands instead, with your version in
-`VERSION`. If the node will run on another machine, first copy the folder `release-files` to that machine
-and run the commands there:
+If you downloaded the release, or built the files with `docker/release/build.sh`, use these commands
+instead, with your version in `VERSION`. Run them from the folder that contains `release-files`. If the node
+will run on another machine, first copy the folder `release-files` to that machine and run the commands there:
 
 ```sh
 DIST=/opt/radix-node
@@ -136,7 +165,7 @@ sudo target/release/radixd init --network=stokenet --dist="$DIST"
 ```
 
 `init` refuses a folder without `bin/core` or `libcorerust.so`. `init --version=VERSION` does not use
-your build: it downloads the official release.
+that folder: it downloads the official release, not one of this fork.
 
 ### If radixd already runs a node here
 

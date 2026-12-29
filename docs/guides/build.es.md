@@ -1,11 +1,43 @@
-# Compilar el fork
+# Descargar o compilar el fork
 
 [English](build.md) · [Qué cambia este fork](../radixd-fork.es.md) · [Índice de la documentación (en inglés)](../README.md)
 
-Cómo compilar este nodo en Linux y darle el resultado a radixd. Aún no hay versiones publicadas del
-fork. El nodo tiene dos partes y hacen falta las dos: un programa de Java y una biblioteca de Rust.
+Cómo conseguir este nodo en Linux, descargado o compilado por ti, y dárselo a radixd. El nodo tiene dos
+partes y hacen falta las dos: un programa de Java y una biblioteca de Rust.
 
-## Qué necesitas
+- Para usar la versión publicada, [descárgala](#descargar-la-versión-publicada) y después
+  [junta las dos partes](#juntar-las-dos-partes). No tienes que compilar nada.
+- Para compilar el código tú, empieza en [qué necesitas para compilar](#qué-necesitas-para-compilar).
+
+## Descargar la versión publicada
+
+Las [versiones publicadas del fork](https://github.com/genkipool/babylon-node/releases) son preliminares: el
+fork es experimental hasta su versión 1.0.0. La biblioteca funciona en Ubuntu 22.04, en Debian 12 y en
+sistemas más nuevos con procesador x86_64. Estas órdenes descargan las dos partes en la carpeta
+`release-files` y las comprueban:
+
+```sh
+VERSION=v1.4.0.0-radixd.0.3.0
+URL=https://github.com/genkipool/babylon-node/releases/download/$VERSION
+mkdir release-files && cd release-files
+curl -fL --remote-name-all "$URL/babylon-node-$VERSION.zip" \
+    "$URL/babylon-node-rust-arch-linux-x86_64-release-$VERSION.zip" "$URL/SHA256SUMS"
+sha256sum --check --ignore-missing SHA256SUMS
+cd ..
+```
+
+`sha256sum` debe decir `La suma coincide` (u `OK`, si el sistema está en inglés) en los dos ficheros `.zip`.
+Si no lo dice, borra la carpeta y descárgalos otra vez.
+
+Esa comprobación solo detecta una descarga dañada. Para comprobar también que GitHub compiló los ficheros
+con el código de este repositorio, usa el programa de GitHub, [`gh`](https://cli.github.com), después de
+`gh auth login`:
+
+```sh
+for f in release-files/*.zip; do gh attestation verify "$f" --repo genkipool/babylon-node; done
+```
+
+## Qué necesitas para compilar
 
 - **Java 17 (JDK).** Aquí Gradle falla con versiones más nuevas, como la 26. Si tu Java por defecto es
   otro, pon en `JAVA_HOME` una instalación de Java 17.
@@ -84,8 +116,8 @@ Para compilar una sola parte, escribe `java`, `x86_64` o `aarch64` al final de l
 
 ## Juntar las dos partes
 
-La máquina que ejecuta el nodo necesita Java 17, aunque los ficheros se hayan compilado con docker, y las
-órdenes de esta sección necesitan `unzip`. En Ubuntu 22.04 y Debian 12:
+La máquina que ejecuta el nodo necesita Java 17, aunque hayas descargado los ficheros o los hayas compilado
+con docker, y las órdenes de esta sección necesitan `unzip`. En Ubuntu 22.04 y Debian 12:
 
 ```sh
 sudo apt install openjdk-17-jre-headless unzip
@@ -108,9 +140,10 @@ ls "$DIST/bin/core" "$DIST/libcorerust.so"
 Si el nodo va a funcionar en otra máquina, ejecuta las órdenes de arriba en la máquina donde compilaste las
 dos partes. Copia después la carpeta `/opt/radix-node` a la misma ruta en la máquina que ejecuta el nodo.
 
-Si compilaste los ficheros con `docker/release/build.sh`, usa estas órdenes en lugar de las anteriores, con
-tu versión en `VERSION`. Si el nodo va a funcionar en otra máquina, copia antes la carpeta `release-files` a
-esa máquina y ejecuta allí las órdenes:
+Si descargaste la versión publicada, o compilaste los ficheros con `docker/release/build.sh`, usa estas
+órdenes en lugar de las anteriores, con tu versión en `VERSION`. Ejecútalas desde la carpeta que contiene
+`release-files`. Si el nodo va a funcionar en otra máquina, copia antes la carpeta `release-files` a esa
+máquina y ejecuta allí las órdenes:
 
 ```sh
 DIST=/opt/radix-node
@@ -136,7 +169,7 @@ sudo target/release/radixd init --network=stokenet --dist="$DIST"
 ```
 
 `init` rechaza una carpeta a la que le falte `bin/core` o `libcorerust.so`. `init --version=VERSIÓN` no
-usa lo que has compilado: descarga la versión oficial.
+usa esa carpeta: descarga la versión oficial, no una de este fork.
 
 ### Si radixd ya ejecuta un nodo en esta máquina
 

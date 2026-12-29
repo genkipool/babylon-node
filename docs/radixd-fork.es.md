@@ -11,7 +11,7 @@ Esta página cuenta en qué se diferencia del nodo oficial, y las guías, cómo 
 |---|---|
 | ¿En qué se diferencia del nodo oficial? | [Cambios](#cambios) |
 | ¿Qué fallos del nodo oficial arregla? | [Fallos encontrados en el nodo oficial](official-node-faults.es.md) |
-| ¿Cómo lo compilo? | [Compilar el fork](guides/build.es.md) |
+| ¿Cómo lo descargo o lo compilo? | [Descargar o compilar el fork](guides/build.es.md) |
 | ¿Cómo compruebo que una versión publicada sale de este código? | [Los mismos ficheros que una versión publicada](guides/build.es.md#los-mismos-ficheros-que-una-versión-publicada) |
 | ¿Puedo volver al nodo oficial? | [Volver al nodo oficial](guides/return-to-the-official-node.es.md) |
 | ¿Qué ajustes nuevos hay? | [Ajustes del fork](guides/configuration.es.md) |
