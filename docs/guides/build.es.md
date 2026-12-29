@@ -213,10 +213,10 @@ Con dos nodos, esta orden reinicia el que está funcionando. El otro usará la c
 vez que lo arranques.
 
 La carpeta de la compilación anterior se queda donde estaba. Para volver a esa compilación, escribe su
-carpeta en los mismos sitios y reinicia otra vez el nodo. Si tuviste que añadir la opción
-`-Djava.library.path=`, no escribas una carpeta en ella: quita la opción, y el nodo vuelve a usar su
-biblioteca anterior. Si la compilación anterior es una versión oficial, pon también `enabled = false` en
-`[index]`, añadiendo las dos líneas si no están.
+carpeta en los mismos sitios. Si tuviste que añadir la opción `-Djava.library.path=`, no escribas una
+carpeta en ella: quita la opción, y el nodo vuelve a usar su biblioteca anterior. Si la compilación
+anterior es una versión oficial, pon también `enabled = false` en `[index]`, añadiendo las dos líneas si no
+están. Después, reinicia otra vez el nodo.
 
 `radix-cli update apply` también sustituye el fork, pero por una versión oficial. Escribe la carpeta de
 esa versión en los dos ficheros de un solo nodo, y no cambia `enabled`. Pon tú `enabled = false` en

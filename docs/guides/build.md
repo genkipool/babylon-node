@@ -208,9 +208,9 @@ With two nodes, this command restarts the one that is running. The other one use
 time you start it.
 
 The folder of the old build stays where it was. To go back to that build, write its folder in the same
-places and restart the node again. If you had to add `-Djava.library.path=`, do not write a folder in it:
-remove it, and the node uses its old library again. If the old build is an official release, also set
-`enabled = false` under `[index]`, adding both lines if they are not there.
+places. If you had to add the option `-Djava.library.path=`, do not write a folder in it: remove the
+option, and the node uses its old library again. If the old build is an official release, also set `enabled
+= false` under `[index]`, adding both lines if they are not there. Then restart the node again.
 
 `radix-cli update apply` also replaces the fork, but with an official release. It writes the folder of
 that release in the two files of one node only, and it does not change `enabled`. Set `enabled = false`
